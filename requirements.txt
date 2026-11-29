@@ -1,0 +1,14 @@
+# Interface web
+streamlit
+
+# Accès à la base de données
+SQLAlchemy>=2,<3
+
+# Manipulation et visualisation des données
+pandas
+plotly
+
+# Données de démonstration et prévision
+Faker
+statsmodels
+scikit-learn

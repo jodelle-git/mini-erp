@@ -1,0 +1,31 @@
+# Environnements virtuels Python
+.venv/
+venv/
+env/
+
+# Fichiers Python générés
+__pycache__/
+*.py[cod]
+*$py.class
+
+# Bases locales et fichiers de journalisation
+*.db
+*.sqlite
+*.sqlite3
+*.log
+
+# Variables et secrets locaux
+.env
+.env.*
+!.env.example
+.streamlit/secrets.toml
+
+# Outils et environnements locaux
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+.idea/
+.vscode/
+Thumbs.db

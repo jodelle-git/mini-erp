@@ -1,0 +1,3 @@
+# Configuration Streamlit de base; les secrets locaux restent dans secrets.toml.
+[server]
+headless = true
