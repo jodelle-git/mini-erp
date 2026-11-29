@@ -22,12 +22,24 @@ Installez les dépendances et démarrez l'application :
 ```powershell
 python -m pip install -r requirements.txt
 python -m scripts.init_db
+python -m scripts.seed_base
 streamlit run app.py
 ```
 
-L'application de départ affiche « ERP démarré » dans le navigateur.
+L'application affiche l'écran de connexion; après initialisation des données,
+connectez-vous avec le compte admin de démonstration.
 La commande `python -m scripts.init_db` crée le schéma local SQLite et affiche
 le nombre et le nom de chaque table.
+`python -m scripts.seed_base` ajoute les six rôles, leurs permissions et un
+compte `admin`. Le script demande un mot de passe masqué si
+`ERP_ADMIN_PASSWORD` n'est pas défini; le mot de passe n'est jamais inscrit en
+clair dans les fichiers du projet.
+
+Les tests des permissions se lancent avec la bibliothèque standard :
+
+```powershell
+python -m unittest discover -s tests/unit -p "test_*.py" -v
+```
 
 ## Configuration
 

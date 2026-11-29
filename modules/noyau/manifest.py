@@ -1,1 +1,16 @@
-"""Déclaration future des menus, modèles et permissions du module Noyau."""
+"""Manifeste du noyau et droits initiaux du référentiel partagé."""
+
+MANIFEST = {
+    "id": "noyau", "nom": "Noyau", "icone": "🏠",
+    "menus": [
+        {"id": "contacts", "libelle": "Contacts"},
+        {"id": "produits", "libelle": "Produits"},
+        {"id": "utilisateurs", "libelle": "Utilisateurs et rôles"},
+    ],
+    "permissions": {
+        "admin": ["lire", "creer", "modifier", "supprimer"],
+        "vendeur": ["lire", "creer", "modifier"],
+        "acheteur": ["lire", "creer", "modifier"],
+        "magasinier": ["lire"], "comptable": ["lire"], "manager_rh": ["lire"],
+    },
+}
