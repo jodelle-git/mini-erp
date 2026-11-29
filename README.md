@@ -21,10 +21,13 @@ Installez les dépendances et démarrez l'application :
 
 ```powershell
 python -m pip install -r requirements.txt
+python -m scripts.init_db
 streamlit run app.py
 ```
 
 L'application de départ affiche « ERP démarré » dans le navigateur.
+La commande `python -m scripts.init_db` crée le schéma local SQLite et affiche
+le nombre et le nom de chaque table.
 
 ## Configuration
 

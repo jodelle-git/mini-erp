@@ -3,6 +3,7 @@ streamlit
 
 # Accès à la base de données
 SQLAlchemy>=2,<3
+psycopg[binary]>=3,<4
 
 # Manipulation et visualisation des données
 pandas
