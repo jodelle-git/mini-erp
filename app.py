@@ -81,7 +81,12 @@ def main() -> None:
         menu = menus_par_id[menu_id]
         st.title(f"{module.icone} {module.nom}")
         st.subheader(menu.libelle)
-        st.info("Cette entrée de navigation est déclarée dans le manifeste du module.")
+        if module.id == "noyau":
+            from modules.noyau.views import afficher_noyau
+
+            afficher_noyau(session, utilisateur.id, menu.id)
+        else:
+            st.info("Cette entrée de navigation est déclarée dans le manifeste du module.")
 
 
 if __name__ == "__main__":

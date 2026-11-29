@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from datetime import date, datetime, timezone
 from decimal import Decimal
+from collections.abc import Callable
 from typing import Any
 from uuid import UUID
 
@@ -161,12 +162,36 @@ def _libelle_objet(objet: object) -> str:
     return str(getattr(objet, "id", objet))
 
 
-def _afficher_liste(session: Session, modele: type[Any]) -> list[object]:
+def _afficher_liste(
+    session: Session,
+    modele: type[Any],
+    utilisateur_id: UUID,
+    service_lister: Callable[[Session, UUID, str, object | None], list[object]] | None,
+    filtre_colonne: str | None,
+    filtre_options: list[tuple[object, str]] | None,
+) -> list[object]:
     """Affiche les enregistrements avec un filtre textuel côté serveur."""
-    objets = list(session.scalars(select(modele)).all())
     recherche = st.text_input("Rechercher", key=f"recherche_{modele.__tablename__}").strip().casefold()
+    valeur_filtre: object | None = None
+    if filtre_colonne and filtre_options is not None:
+        options = [None, *(valeur for valeur, _ in filtre_options)]
+        libelles = {valeur: libelle for valeur, libelle in filtre_options}
+        libelles[None] = "Toutes les catégories"
+        valeur_filtre = st.selectbox(
+            "Filtrer par catégorie",
+            options,
+            format_func=lambda valeur: libelles[valeur],
+            key=f"filtre_{modele.__tablename__}",
+        )
+    if service_lister is not None:
+        objets = service_lister(session, utilisateur_id, recherche, valeur_filtre)
+    else:
+        requete = select(modele)
+        if filtre_colonne and valeur_filtre is not None:
+            requete = requete.where(getattr(modele, filtre_colonne) == valeur_filtre)
+        objets = list(session.scalars(requete).all())
     colonnes = _colonnes_editables(modele)
-    if recherche:
+    if recherche and service_lister is None:
         objets = [
             objet for objet in objets
             if any(recherche in str(getattr(objet, colonne.key, "") or "").casefold() for colonne in colonnes)
@@ -188,16 +213,25 @@ def afficher_crud(
     module: str,
     utilisateur_id: UUID,
     titre: str | None = None,
+    service_creer: Callable[[Session, UUID, dict[str, object | None]], object] | None = None,
+    service_modifier: Callable[[Session, UUID, UUID, dict[str, object | None]], object] | None = None,
+    service_supprimer: Callable[[Session, UUID, UUID], None] | None = None,
+    service_lister: Callable[[Session, UUID, str, object | None], list[object]] | None = None,
+    filtre_colonne: str | None = None,
+    filtre_options: list[tuple[object, str]] | None = None,
+    suppression_autorisee: bool = True,
 ) -> None:
-    """Affiche liste, création, édition et suppression selon les permissions."""
+    """Affiche le CRUD autorisé et délègue les écritures aux services fournis."""
     if not a_permission(session, utilisateur_id, module, "lire"):
         st.error("Vous n'avez pas le droit de consulter ces données.")
         return
     st.subheader(titre or modele.__name__)
-    objets = _afficher_liste(session, modele)
+    objets = _afficher_liste(
+        session, modele, utilisateur_id, service_lister, filtre_colonne, filtre_options
+    )
     peut_creer = a_permission(session, utilisateur_id, module, "creer")
     peut_modifier = a_permission(session, utilisateur_id, module, "modifier")
-    peut_supprimer = a_permission(session, utilisateur_id, module, "supprimer")
+    peut_supprimer = suppression_autorisee and a_permission(session, utilisateur_id, module, "supprimer")
 
     onglets: list[str] = ["Liste"]
     if peut_creer:
@@ -214,17 +248,20 @@ def afficher_crud(
                 valeurs = _valeurs_formulaire(session, modele, None, f"creer_{modele.__tablename__}")
                 soumettre = st.form_submit_button("Créer")
             if soumettre:
-                objet = modele(**valeurs)
-                session.add(objet)
                 try:
-                    session.flush()
-                    details = {
-                        cle: str(valeur) if valeur is not None else None
-                        for cle, valeur in valeurs.items()
-                        if cle != "mot_de_passe_hash"
-                    }
-                    enregistrer_audit(session, utilisateur_id, module, "creer", objet, details)
-                    session.commit()
+                    if service_creer is not None:
+                        service_creer(session, utilisateur_id, valeurs)
+                    else:
+                        objet = modele(**valeurs)
+                        session.add(objet)
+                        session.flush()
+                        details = {
+                            cle: str(valeur) if valeur is not None else None
+                            for cle, valeur in valeurs.items()
+                            if cle != "mot_de_passe_hash"
+                        }
+                        enregistrer_audit(session, utilisateur_id, module, "creer", objet, details)
+                        session.commit()
                     st.success("Enregistrement créé.")
                 except Exception as erreur:
                     session.rollback()
@@ -237,22 +274,26 @@ def afficher_crud(
                 key=f"modifier_selection_{modele.__tablename__}",
             )
             avant = {col.key: getattr(selection, col.key) for col in _colonnes_editables(modele)}
-            with st.form(f"modifier_{module}_{modele.__tablename__}"):
-                valeurs = _valeurs_formulaire(session, modele, selection, f"modifier_{modele.__tablename__}")
+            prefixe_modification = f"modifier_{modele.__tablename__}_{selection.id}"
+            with st.form(prefixe_modification):
+                valeurs = _valeurs_formulaire(session, modele, selection, prefixe_modification)
                 soumettre = st.form_submit_button("Enregistrer les modifications")
             if soumettre:
-                for nom, valeur in valeurs.items():
-                    setattr(selection, nom, valeur)
                 try:
-                    session.flush()
-                    apres = {
-                        nom: str(valeur) if valeur is not None else None
-                        for nom, valeur in valeurs.items()
-                        if nom != "mot_de_passe_hash"
-                    }
-                    details = {"avant": {nom: str(valeur) if valeur is not None else None for nom, valeur in avant.items()}, "apres": apres}
-                    enregistrer_audit(session, utilisateur_id, module, "modifier", selection, details)
-                    session.commit()
+                    if service_modifier is not None:
+                        service_modifier(session, utilisateur_id, selection.id, valeurs)
+                    else:
+                        for nom, valeur in valeurs.items():
+                            setattr(selection, nom, valeur)
+                        session.flush()
+                        apres = {
+                            nom: str(valeur) if valeur is not None else None
+                            for nom, valeur in valeurs.items()
+                            if nom != "mot_de_passe_hash"
+                        }
+                        details = {"avant": {nom: str(valeur) if valeur is not None else None for nom, valeur in avant.items()}, "apres": apres}
+                        enregistrer_audit(session, utilisateur_id, module, "modifier", selection, details)
+                        session.commit()
                     st.success("Enregistrement modifié.")
                 except Exception as erreur:
                     session.rollback()
@@ -268,9 +309,12 @@ def afficher_crud(
             if st.button("Supprimer", disabled=not confirmer, key=f"supprimer_{modele.__tablename__}"):
                 details = {"avant": {col.key: str(getattr(selection, col.key, None)) for col in _colonnes_editables(modele)}}
                 try:
-                    enregistrer_audit(session, utilisateur_id, module, "supprimer", selection, details)
-                    session.delete(selection)
-                    session.commit()
+                    if service_supprimer is not None:
+                        service_supprimer(session, utilisateur_id, selection.id)
+                    else:
+                        enregistrer_audit(session, utilisateur_id, module, "supprimer", selection, details)
+                        session.delete(selection)
+                        session.commit()
                     st.success("Enregistrement supprimé.")
                 except Exception as erreur:
                     session.rollback()

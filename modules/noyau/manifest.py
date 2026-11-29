@@ -5,6 +5,7 @@ MANIFEST = {
     "menus": [
         {"id": "contacts", "libelle": "Contacts"},
         {"id": "produits", "libelle": "Produits"},
+        {"id": "categories", "libelle": "Catégories de produits"},
         {"id": "utilisateurs", "libelle": "Utilisateurs et rôles"},
     ],
     "permissions": {

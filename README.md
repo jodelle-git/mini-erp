@@ -1,7 +1,7 @@
 # Mini-ERP
 
-Squelette d'un mini-ERP modulaire inspiré d'Odoo, réalisé avec Python et Streamlit.
-Les dossiers métier sont préparés; la logique métier n'est pas encore implémentée.
+Mini-ERP modulaire inspiré d'Odoo, réalisé avec Python et Streamlit. Le socle
+et le module Noyau sont implémentés; les autres modules restent à développer.
 
 ## Prérequis
 
@@ -35,7 +35,8 @@ compte `admin`. Le script demande un mot de passe masqué si
 `ERP_ADMIN_PASSWORD` n'est pas défini; le mot de passe n'est jamais inscrit en
 clair dans les fichiers du projet.
 
-Les tests des permissions se lancent avec la bibliothèque standard :
+Les tests unitaires des services Noyau et des permissions se lancent avec la
+bibliothèque standard :
 
 ```powershell
 python -m unittest discover -s tests/unit -p "test_*.py" -v
