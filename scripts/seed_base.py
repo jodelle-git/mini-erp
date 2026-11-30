@@ -8,9 +8,9 @@ from getpass import getpass
 from sqlalchemy import delete, select
 
 from core.auth import hacher_mot_de_passe
-from core.database import SessionLocale
 from core.permissions import ROLES_AUTORISES
 from core.registry import charger_registre
+from core.tenancy import assurer_espace_entreprise, creer_session_entreprise
 from modules.noyau.models import Role, Utilisateur, permissions_role, utilisateur_roles
 
 NOM_ADMIN = "admin"
@@ -19,9 +19,10 @@ EMAIL_ADMIN = "admin@mini-erp.local"
 
 def initialiser_donnees_de_base() -> bool:
     """Insère les rôles et droits manquants ainsi que le compte administrateur."""
+    entreprise = assurer_espace_entreprise()
     registre = charger_registre()
     nouveau_compte = False
-    with SessionLocale() as session:
+    with creer_session_entreprise(entreprise.identifiant) as session:
         roles: dict[str, Role] = {}
         for code, libelle in ROLES_AUTORISES.items():
             role = session.scalar(select(Role).where(Role.code == code))

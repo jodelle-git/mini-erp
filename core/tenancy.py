@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 import re
 import shutil
 from datetime import datetime, timezone
@@ -53,6 +54,32 @@ def creer_tables_registre() -> None:
         if session.scalar(select(EntrepriseRegistre.identifiant).limit(1)) is None:
             _migrer_entreprise_existante(session)
         session.commit()
+
+
+def obtenir_identifiant_entreprise() -> str:
+    """Retourne le code demandé par l'environnement, ou TechDistrib par défaut."""
+    return os.environ.get("ERP_ENTREPRISE", "techdistrib").strip().casefold() or "techdistrib"
+
+
+def assurer_espace_entreprise(identifiant: str | None = None) -> EntrepriseRegistre:
+    """Assure l'inscription et la création des tables de l'espace cible."""
+    code = (identifiant or obtenir_identifiant_entreprise()).strip().casefold()
+    if not re.fullmatch(r"[a-z0-9][a-z0-9_-]{1,31}", code):
+        raise ValueError("ERP_ENTREPRISE doit être un identifiant court valide.")
+    creer_tables_registre()
+    entree = obtenir_entreprise_registre(code)
+    if entree is None:
+        emplacement = chemin_espace(code)
+        initialiser_espace(code, emplacement)
+        fabrique = sessionmaker(bind=moteur_registre(), expire_on_commit=False, class_=Session)
+        with fabrique() as session:
+            entree = enregistrer_entreprise(
+                session, code, "TechDistrib Cameroun", emplacement
+            )
+            session.commit()
+    else:
+        initialiser_espace(entree.identifiant, entree.emplacement)
+    return entree
 
 
 def _migrer_entreprise_existante(session: Session) -> None:
@@ -184,10 +211,13 @@ def creer_session_espace_courant() -> Session:
     """Ouvre une session selon le choix Streamlit ou le premier espace disponible."""
     identifiant: object | None = None
     try:
-        import streamlit as st
+        from streamlit.runtime.scriptrunner import get_script_run_ctx
 
-        identifiant = st.session_state.get("entreprise_id")
-    except Exception:
+        if get_script_run_ctx(suppress_warning=True) is not None:
+            import streamlit as st
+
+            identifiant = st.session_state.get("entreprise_id")
+    except (ImportError, RuntimeError):
         pass
     if not identifiant:
         entreprises = lister_entreprises()

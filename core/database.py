@@ -25,12 +25,20 @@ def obtenir_url_base() -> str:
     if url:
         return url
     try:
+        from streamlit.runtime.scriptrunner import get_script_run_ctx
+
+        if get_script_run_ctx(suppress_warning=True) is None:
+            return f"sqlite:///{(racine_projet() / 'mini_erp.db').as_posix()}"
         import streamlit as st
 
-        url = st.secrets.get("DATABASE_URL")
+        try:
+            url = st.secrets.get("DATABASE_URL")
+        except Exception:
+            # Streamlit peut ne pas avoir de fichier secrets dans un environnement local.
+            url = None
         if url:
             return str(url)
-    except Exception:
+    except (ImportError, RuntimeError):
         pass
     return f"sqlite:///{(racine_projet() / 'mini_erp.db').as_posix()}"
 

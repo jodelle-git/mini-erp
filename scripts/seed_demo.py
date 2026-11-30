@@ -707,31 +707,15 @@ def _creer_donnees_rh(
 
 def initialiser_demo() -> dict[str, int]:
     """Réinitialise les données métier et recrée le jeu TechDistrib Cameroun."""
-    from core.setup import creer_premiere_entreprise
     from core.tenancy import (
+        assurer_espace_entreprise,
         creer_session_entreprise,
-        creer_tables_registre,
-        lister_entreprises,
-        initialiser_espace,
+        obtenir_identifiant_entreprise,
     )
 
-    creer_tables_registre()
-    entreprise_registre = next(
-        (element for element in lister_entreprises() if element.identifiant == "techdistrib"), None
-    )
-    if entreprise_registre is None:
-        mot_de_passe = os.environ.get(MOT_DE_PASSE_ENV, "")
-        if not mot_de_passe:
-            raise RuntimeError(f"Définissez {MOT_DE_PASSE_ENV} pour initialiser l'espace TechDistrib.")
-        creer_premiere_entreprise(
-            ENTREPRISE, "techdistrib", "Yaoundé", "Cameroun", "FCFA", TVA,
-            "admin", mot_de_passe,
-        )
-        entreprise_registre = next(
-            element for element in lister_entreprises() if element.identifiant == "techdistrib"
-        )
-    initialiser_espace(entreprise_registre.identifiant, entreprise_registre.emplacement)
-    with creer_session_entreprise("techdistrib") as session:
+    identifiant_entreprise = obtenir_identifiant_entreprise()
+    entreprise_registre = assurer_espace_entreprise(identifiant_entreprise)
+    with creer_session_entreprise(entreprise_registre.identifiant) as session:
         utilisateurs, _ = _charger_comptes_et_roles(session)
         lignes_supprimees = _vider_donnees_metier(session)
         session.commit()
