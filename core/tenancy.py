@@ -23,8 +23,6 @@ class EntrepriseRegistre(BaseRegistre):
     """Entrée globale permettant de retrouver l'espace de données d'une entreprise."""
 
     __tablename__ = "entreprises_registre"
-    __table_args__ = {"schema": "registre"}
-
     identifiant: Mapped[str] = mapped_column(String(32), primary_key=True)
     nom: Mapped[str] = mapped_column(String(160), nullable=False)
     emplacement: Mapped[str] = mapped_column(String(500), nullable=False, unique=True)
@@ -37,12 +35,12 @@ class EntrepriseRegistre(BaseRegistre):
 def moteur_registre() -> Engine:
     """Retourne le moteur du registre SQLite local ou du schéma public PostgreSQL."""
     if moteur_base.dialect.name == "postgresql":
-        return moteur_base.execution_options(schema_translate_map={"registre": "public"})
+        return creer_moteur(schema_postgresql="public")
 
     chemin_registre = racine_projet() / "data" / "entreprises.db"
     chemin_registre.parent.mkdir(parents=True, exist_ok=True)
     moteur = creer_moteur(f"sqlite:///{chemin_registre.as_posix()}", attacher_registre=False)
-    return moteur.execution_options(schema_translate_map={"registre": None})
+    return moteur
 
 
 def creer_tables_registre() -> None:
@@ -130,14 +128,16 @@ def _migrer_postgresql(session: Session) -> None:
     noms = noms_publics.intersection(Base.metadata.tables)
     if "entreprise" not in noms:
         return
-    session.execute(text('CREATE SCHEMA IF NOT EXISTS "techdistrib"'))
+    session.execute(text('CREATE SCHEMA IF NOT EXISTS "erp_techdistrib"'))
     for nom_table in sorted(noms):
-        session.execute(text(f'ALTER TABLE public."{nom_table}" SET SCHEMA "techdistrib"'))
+        session.execute(text(f'ALTER TABLE public."{nom_table}" SET SCHEMA "erp_techdistrib"'))
     nom = session.execute(
-        text("SELECT nom FROM techdistrib.entreprise ORDER BY singleton LIMIT 1")
+        text("SELECT nom FROM erp_techdistrib.entreprise ORDER BY singleton LIMIT 1")
     ).scalar()
     if nom:
-        session.add(EntrepriseRegistre(identifiant="techdistrib", nom=str(nom), emplacement="techdistrib"))
+        session.add(EntrepriseRegistre(
+            identifiant="techdistrib", nom=str(nom), emplacement="erp_techdistrib"
+        ))
 
 
 def _identifiant_court(nom: str) -> str:
@@ -184,7 +184,7 @@ def creer_moteur_entreprise(identifiant: str, emplacement: str | None = None) ->
 
     if moteur_base.dialect.name == "postgresql":
         schema = emplacement or f"erp_{identifiant}"
-        return moteur_base.execution_options(schema_translate_map={None: schema, "registre": "public"})
+        return creer_moteur(schema_postgresql=schema)
     dossier = racine_projet() / "data"
     dossier.mkdir(parents=True, exist_ok=True)
     chemin = racine_projet() / emplacement if emplacement else dossier / f"{identifiant}.db"
@@ -230,10 +230,12 @@ def creer_session_espace_courant() -> Session:
 
 def initialiser_espace(identifiant: str, emplacement: str) -> None:
     """Crée le schéma métier de l'entreprise avant sa configuration initiale."""
-    moteur = creer_moteur_entreprise(identifiant, emplacement)
-    if moteur.dialect.name == "postgresql":
+    if moteur_base.dialect.name == "postgresql":
+        if not re.fullmatch(r"[a-zA-Z_][a-zA-Z0-9_]*", emplacement):
+            raise ValueError("Nom de schéma PostgreSQL invalide.")
         with moteur_base.begin() as connexion:
             connexion.execute(text(f'CREATE SCHEMA IF NOT EXISTS "{emplacement}"'))
+    moteur = creer_moteur_entreprise(identifiant, emplacement)
     from core.database import creer_tables
 
     creer_tables(moteur)

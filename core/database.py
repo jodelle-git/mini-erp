@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import re
 from collections.abc import Iterator
 from contextlib import contextmanager
 from pathlib import Path
@@ -48,6 +49,7 @@ def creer_moteur(
     *,
     attacher_registre: bool = False,
     poolclass: Any | None = None,
+    schema_postgresql: str | None = None,
 ) -> Engine:
     """Crée un moteur SQLAlchemy; les connexions locales peuvent joindre le registre."""
     url_effective = url or obtenir_url_base()
@@ -72,6 +74,16 @@ def creer_moteur(
                 dossier.mkdir(parents=True, exist_ok=True)
                 chemin_registre = dossier / "entreprises.db"
                 curseur.execute("ATTACH DATABASE ? AS registre", (str(chemin_registre),))
+            curseur.close()
+    elif schema_postgresql is not None:
+        if not re.fullmatch(r"[a-zA-Z_][a-zA-Z0-9_]*", schema_postgresql):
+            raise ValueError("Nom de schéma PostgreSQL invalide.")
+
+        @event.listens_for(moteur, "connect")
+        def definir_search_path(connexion: object, enregistrement: object) -> None:
+            """Fixe le chemin de recherche PostgreSQL propre à ce moteur."""
+            curseur = connexion.cursor()  # type: ignore[attr-defined]
+            curseur.execute(f'SET search_path TO "{schema_postgresql}", public')
             curseur.close()
     return moteur
 
