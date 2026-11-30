@@ -129,7 +129,7 @@ def _afficher_opportunites(session: Session, utilisateur_id: UUID) -> None:
             st.dataframe(
                 [
                     {"Opportunité": element.titre,
-                     "Client": noms_contacts.get(element.contact_id, str(element.contact_id)),
+                     "Client": noms_contacts.get(element.contact_id, "Contact indisponible"),
                      "Probabilité %": element.probabilite,
                      "Montant estimé": element.montant_estime,
                      "Motif de perte": element.motif_perte if code == "perdue" else ""}

@@ -1,14 +1,14 @@
-"""Crée les rôles, leurs permissions déclarées et un compte admin de démonstration."""
+"""Crée les rôles (dont Direction), les permissions des manifestes et l'admin démo."""
 
 from __future__ import annotations
 
 import os
 from getpass import getpass
 
-from sqlalchemy import select
+from sqlalchemy import delete, select
 
 from core.auth import hacher_mot_de_passe
-from core.database import SessionLocale, creer_tables, moteur
+from core.database import SessionLocale
 from core.permissions import ROLES_AUTORISES
 from core.registry import charger_registre
 from modules.noyau.models import Role, Utilisateur, permissions_role, utilisateur_roles
@@ -19,7 +19,6 @@ EMAIL_ADMIN = "admin@mini-erp.local"
 
 def initialiser_donnees_de_base() -> bool:
     """Insère les rôles et droits manquants ainsi que le compte administrateur."""
-    creer_tables(moteur)
     registre = charger_registre()
     nouveau_compte = False
     with SessionLocale() as session:
@@ -31,6 +30,12 @@ def initialiser_donnees_de_base() -> bool:
                 session.add(role)
                 session.flush()
             roles[code] = role
+
+        # Direction reste en lecture seule, même si une ancienne seed lui avait accordé plus.
+        session.execute(delete(permissions_role).where(
+            permissions_role.c.role_id == roles["direction"].id,
+            permissions_role.c.action.in_(["creer", "modifier", "supprimer"]),
+        ))
 
         for module, manifeste in registre.items():
             for code_role, actions in manifeste.permissions.items():

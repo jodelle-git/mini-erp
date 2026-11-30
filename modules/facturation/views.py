@@ -10,16 +10,20 @@ from sqlalchemy.orm import Session
 
 from core.permissions import a_permission
 from modules.facturation import services
+from modules.noyau import services as services_noyau
 
 
 def _afficher_factures(session: Session, utilisateur_id: UUID) -> None:
     """Affiche les factures et leurs montants calculés."""
     etats = services.lister_factures(session, utilisateur_id)
+    contacts = services_noyau.lister_contacts(session, utilisateur_id, actifs_seulement=False)
+    noms_contacts = {contact.id: contact.nom for contact in contacts}
     st.dataframe(
         [
             {
                 "Numéro": etat.facture.numero,
                 "Type": etat.facture.type,
+                "Contact": noms_contacts.get(etat.facture.contact_id, "Contact indisponible"),
                 "Statut": "en_retard (calculé)" if etat.en_retard else etat.facture.statut,
                 "Émission": etat.facture.date_emission,
                 "Échéance": etat.facture.date_echeance,

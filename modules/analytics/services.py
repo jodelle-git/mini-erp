@@ -102,35 +102,92 @@ def _caracteristiques(indices: np.ndarray) -> np.ndarray:
                             np.cos(2 * np.pi * mois / 12)))
 
 
+def _predire_periode(
+    nom_modele: str,
+    historique: np.ndarray,
+    indices_historiques: np.ndarray,
+    indice_cible: int,
+) -> float:
+    """Prévoit une période avec l'un des trois modèles comparés."""
+    if nom_modele == "Moyenne mobile sur 3 mois":
+        return float(np.mean(historique[-3:]))
+    if nom_modele == "Régression tendance + saisonnalité":
+        modele = LinearRegression().fit(_caracteristiques(indices_historiques), historique)
+        return max(0.0, float(modele.predict(_caracteristiques(np.asarray([indice_cible])))[0]))
+    modele = LinearRegression().fit(
+        _caracteristiques(indices_historiques), np.log1p(historique)
+    )
+    valeur_log = float(modele.predict(_caracteristiques(np.asarray([indice_cible])))[0])
+    plafond_log = float(np.log1p(max(float(np.max(historique)) * 100, 1.0)))
+    return float(np.expm1(np.clip(valeur_log, 0.0, plafond_log)))
+
+
 def generer_prevision(session: Session, utilisateur_id: UUID, horizon_mois: int = 3) -> ExecutionPrevision:
-    """Évalue puis ajuste une régression tendance+saisonnalité, et sauvegarde 3 mois."""
+    """Compare trois méthodes sur six fenêtres glissantes et sauvegarde le meilleur modèle."""
     exiger_permission(session, utilisateur_id, "analytics", "creer")
     if horizon_mois != 3:
         raise ValueError("La prévision essentielle est configurée sur un horizon de 3 mois.")
     dates, valeurs = _serie_mensuelle(session, utilisateur_id, 24)
-    if sum(1 for valeur in valeurs if valeur != 0) < 6:
-        raise ValueError("Prévision impossible : il faut au moins 6 mois avec des ventes.")
+    if len(valeurs) < 9 or sum(1 for valeur in valeurs if valeur != 0) < 6:
+        raise ValueError("Prévision impossible : il faut au moins 9 mois d'historique et 6 mois avec des ventes.")
     y = np.asarray(valeurs, dtype=float)
     indices = np.arange(len(y))
-    taille_test = 3
-    modele_test = LinearRegression().fit(_caracteristiques(indices[:-taille_test]), y[:-taille_test])
-    predictions_test = np.maximum(0, modele_test.predict(_caracteristiques(indices[-taille_test:])))
-    erreurs = y[-taille_test:] - predictions_test
-    mae = float(np.mean(np.abs(erreurs)))
-    actifs = y[-taille_test:] != 0
-    mape = float(np.mean(np.abs(erreurs[actifs] / y[-taille_test:][actifs])) * 100) if actifs.any() else None
+    taille_test = 6
+    noms_modeles = (
+        "Moyenne mobile sur 3 mois",
+        "Régression tendance + saisonnalité",
+        "Régression sur le logarithme des ventes",
+    )
+    resultats_modeles: list[dict[str, Any]] = []
+    predictions_modeles: dict[str, list[float]] = {}
+    for nom_modele in noms_modeles:
+        predictions_test: list[float] = []
+        for indice_test in range(len(y) - taille_test, len(y)):
+            historique = y[:indice_test]
+            indices_historique = indices[:indice_test]
+            predictions_test.append(_predire_periode(
+                nom_modele, historique, indices_historique, indice_test
+            ))
+        predictions_modeles[nom_modele] = predictions_test
+        erreurs_modele = y[-taille_test:] - np.asarray(predictions_test)
+        actifs = y[-taille_test:] != 0
+        mae_modele = float(np.mean(np.abs(erreurs_modele)))
+        mape_modele = (
+            float(np.mean(np.abs(erreurs_modele[actifs] / y[-taille_test:][actifs])) * 100)
+            if actifs.any() else None
+        )
+        resultats_modeles.append({"modele": nom_modele, "mae": mae_modele,
+                                  "mape_pct": mape_modele})
+
+    eligibles_mape = [resultat for resultat in resultats_modeles if resultat["mape_pct"] is not None]
+    if eligibles_mape:
+        meilleur = min(eligibles_mape, key=lambda resultat: resultat["mape_pct"])
+    else:
+        meilleur = min(resultats_modeles, key=lambda resultat: resultat["mae"])
+    nom_retenu = str(meilleur["modele"])
+    erreurs = y[-taille_test:] - np.asarray(predictions_modeles[nom_retenu])
+    mae = float(meilleur["mae"])
+    mape = meilleur["mape_pct"]
     ecart = float(np.std(erreurs, ddof=1)) if len(erreurs) > 1 else mae
-    modele = LinearRegression().fit(_caracteristiques(indices), y)
+
+    montants: list[float] = []
+    historique_complet = y.copy()
+    for indice_futur in range(len(y), len(y) + horizon_mois):
+        montant = _predire_periode(nom_retenu, historique_complet, indices[:len(historique_complet)], indice_futur)
+        montants.append(max(0.0, montant))
+        if nom_retenu == "Moyenne mobile sur 3 mois":
+            historique_complet = np.append(historique_complet, montant)
     futurs = np.arange(len(y), len(y) + horizon_mois)
-    montants = np.maximum(0, modele.predict(_caracteristiques(futurs)))
 
     execution = ExecutionPrevision(
-        horizon_mois=horizon_mois, methode="Régression linéaire tendance + saisonnalité annuelle (sin/cos)",
+        horizon_mois=horizon_mois, methode=nom_retenu,
         parametres={"mois_historiques": len(y), "mois_test": taille_test,
                     "mae": mae, "mape_pct": mape, "niveau_intervalle_pct": 95,
+                    "modele_retenu": nom_retenu,
+                    "comparaison_modeles": resultats_modeles,
                     "demarrage_periode": dates[0].isoformat(),
                     "fin_periode": dates[-1].isoformat(),
-                    "coefficients": modele.coef_.tolist(), "intercept": float(modele.intercept_)},
+                    "validation": "glissante, origine ré-entrainée chaque mois, six dernières périodes"},
     )
     session.add(execution)
     try:

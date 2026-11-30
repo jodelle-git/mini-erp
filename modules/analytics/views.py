@@ -12,6 +12,7 @@ import streamlit as st
 from sqlalchemy.orm import Session
 
 from core.permissions import a_permission
+from core.ui import PALETTE_GRAPHIQUES, afficher_carte_fcfa
 from modules.analytics.services import (
     construire_tableau,
     derniere_prevision,
@@ -44,10 +45,13 @@ def _table_lignes(lignes: list[dict[str, Any]], referentiel: dict[str, dict[UUID
 def _afficher_kpi(titre: str, valeur: float | int, precedente: float | int, formatage: str) -> None:
     """Affiche un indicateur avec son écart à la période précédente."""
     if precedente == 0:
-        delta = "Nouveau" if valeur else "0 %"
+        delta = "n/a"
     else:
         delta = f"{(float(valeur) - float(precedente)) / abs(float(precedente)) * 100:+.1f} %"
-    st.metric(titre, formatage.format(valeur), delta)
+    if "FCFA" in formatage:
+        afficher_carte_fcfa(titre, valeur, delta)
+    else:
+        st.metric(titre, formatage.format(valeur), delta)
 
 
 def _graphique_ventes(df: pd.DataFrame) -> None:
@@ -60,6 +64,7 @@ def _graphique_ventes(df: pd.DataFrame) -> None:
     df["mois"] = pd.to_datetime(df["date"]).dt.to_period("M").dt.to_timestamp()
     mensuel = df.groupby("mois", as_index=False)["montant_ht"].sum()
     st.plotly_chart(px.line(mensuel, x="mois", y="montant_ht", markers=True,
+                           color_discrete_sequence=PALETTE_GRAPHIQUES,
                            labels={"mois": "Mois", "montant_ht": "Ventes HT (FCFA)"}),
                     use_container_width=True)
     gauche, droite = st.columns(2)
@@ -67,20 +72,24 @@ def _graphique_ventes(df: pd.DataFrame) -> None:
         st.subheader("Top 10 produits")
         produits = df.groupby("produit", as_index=False)["montant_ht"].sum().nlargest(10, "montant_ht")
         st.plotly_chart(px.bar(produits.sort_values("montant_ht"), x="montant_ht", y="produit",
+                               color_discrete_sequence=PALETTE_GRAPHIQUES,
                                orientation="h", labels={"montant_ht": "Ventes HT", "produit": "Produit"}),
                         use_container_width=True)
         st.subheader("Répartition par catégorie")
         categories = df.groupby("categorie", as_index=False)["montant_ht"].sum()
-        st.plotly_chart(px.pie(categories, names="categorie", values="montant_ht"), use_container_width=True)
+        st.plotly_chart(px.pie(categories, names="categorie", values="montant_ht",
+                               color_discrete_sequence=PALETTE_GRAPHIQUES), use_container_width=True)
     with droite:
         st.subheader("Top clients")
         clients = df.groupby("client", as_index=False)["montant_ht"].sum().nlargest(10, "montant_ht")
         st.plotly_chart(px.bar(clients.sort_values("montant_ht"), x="montant_ht", y="client",
+                               color_discrete_sequence=PALETTE_GRAPHIQUES,
                                orientation="h", labels={"montant_ht": "Ventes HT", "client": "Client"}),
                         use_container_width=True)
         st.subheader("Classement des vendeurs")
         vendeurs = df.groupby("vendeur", as_index=False)["montant_ht"].sum().sort_values("montant_ht", ascending=False)
         st.plotly_chart(px.bar(vendeurs, x="vendeur", y="montant_ht",
+                               color_discrete_sequence=PALETTE_GRAPHIQUES,
                                labels={"vendeur": "Vendeur", "montant_ht": "Ventes HT"}),
                         use_container_width=True)
 
@@ -95,7 +104,8 @@ def _afficher_stocks(donnees: Any) -> None:
     dormant = [ligne for ligne in stocks if ligne["quantite"] > 0
                and ligne["produit_id"] not in actifs_recents]
     a, b, c = st.columns(3)
-    a.metric("Valeur du stock (coût d’achat)", f"{valeur:,.0f} FCFA")
+    with a:
+        afficher_carte_fcfa("Valeur du stock (coût d’achat)", valeur)
     b.metric("Produits sous le seuil", len({ligne["produit_id"] for ligne in alertes}))
     c.metric("Produits dormants (> 90 jours)", len({ligne["produit_id"] for ligne in dormant}))
     if alertes:
@@ -110,9 +120,8 @@ def _afficher_stocks(donnees: Any) -> None:
 
 def _afficher_prevision(session: Session, utilisateur_id: UUID) -> None:
     """Lance et affiche la dernière prévision, ses métriques et son intervalle."""
-    st.header("Prévision des ventes")
-    st.caption("Régression linéaire sur le temps avec saisonnalité annuelle sin/cos. "
-               "Évaluation chronologique sur les 3 derniers mois; intervalle approximatif à 95 %.")
+    st.caption("Trois modèles sont comparés par validation glissante sur les 6 derniers mois; "
+               "l'intervalle affiché est approximatif à 95 %.")
     if a_permission(session, utilisateur_id, "analytics", "creer"):
         if st.button("Calculer une prévision sur 3 mois", type="primary"):
             try:
@@ -127,21 +136,47 @@ def _afficher_prevision(session: Session, utilisateur_id: UUID) -> None:
         return
     parametres = execution.parametres or {}
     mape = parametres.get("mape_pct")
+    nom_retenu = parametres.get("modele_retenu", execution.methode)
+    st.success(f"Modèle retenu : **{nom_retenu}**")
     gauche, droite, detail = st.columns(3)
-    gauche.metric("MAE du jeu de test", f"{float(parametres.get('mae', 0)):,.0f} FCFA")
-    droite.metric("MAPE du jeu de test", "Non calculable" if mape is None else f"{float(mape):.1f} %")
+    with gauche:
+        afficher_carte_fcfa("MAE · validation glissante", float(parametres.get("mae", 0)))
+    droite.metric("MAPE · validation glissante", "Non calculable" if mape is None else f"{float(mape):.1f} %")
     detail.metric("Périodes prévues", execution.horizon_mois)
-    st.caption(f"Méthode : {execution.methode}. Les métriques sont stockées dans les paramètres de l’exécution.")
+    comparaison = parametres.get("comparaison_modeles", [])
+    if comparaison:
+        st.markdown("**Comparaison des modèles**")
+        st.dataframe(
+            [{"Modèle": resultat["modele"],
+              "MAE (FCFA)": f"{float(resultat['mae']):,.0f}",
+              "MAPE": "n/a" if resultat["mape_pct"] is None else f"{float(resultat['mape_pct']):.1f} %",
+              "Retenu": "✓" if resultat["modele"] == nom_retenu else ""}
+             for resultat in comparaison],
+            use_container_width=True, hide_index=True,
+        )
+    st.caption(f"Méthode retenue : {execution.methode}.")
     if predictions:
         df = pd.DataFrame([{"Mois": ligne.periode, "Prévision HT": float(ligne.montant_prevu),
-                            "Borne basse": float(ligne.borne_basse or 0),
+                            "Borne basse": max(0.0, float(ligne.borne_basse or 0)),
                             "Borne haute": float(ligne.borne_haute or 0)} for ligne in predictions])
+        mois_francais = ["janv.", "févr.", "mars", "avr.", "mai", "juin",
+                         "juil.", "août", "sept.", "oct.", "nov.", "déc."]
+        etiquettes_mois = [f"{mois_francais[mois.month - 1]} {mois.year}" for mois in df["Mois"]]
         figure = px.line(df, x="Mois", y="Prévision HT", markers=True,
                          error_y=(df["Borne haute"] - df["Prévision HT"]),
                          error_y_minus=(df["Prévision HT"] - df["Borne basse"]),
+                         color_discrete_sequence=PALETTE_GRAPHIQUES,
                          labels={"value": "Montant HT (FCFA)"})
+        figure.update_xaxes(tickmode="array", tickvals=df["Mois"], ticktext=etiquettes_mois)
+        figure.update_yaxes(tickformat=",.0f", rangemode="tozero", title="Prévision HT (FCFA)")
+        figure.update_traces(customdata=etiquettes_mois,
+                             hovertemplate="%{customdata}<br>Prévision : %{y:,.0f} FCFA<extra></extra>")
         st.plotly_chart(figure, use_container_width=True)
-        st.dataframe(df, use_container_width=True, hide_index=True)
+        df_affichage = df.copy()
+        df_affichage["Mois"] = etiquettes_mois
+        for colonne in ("Prévision HT", "Borne basse", "Borne haute"):
+            df_affichage[colonne] = df_affichage[colonne].map(lambda montant: f"{montant:,.0f} FCFA")
+        st.dataframe(df_affichage, use_container_width=True, hide_index=True)
 
 
 def afficher_analytics(session: Session, utilisateur_id: UUID, menu_id: str) -> None:
@@ -149,7 +184,6 @@ def afficher_analytics(session: Session, utilisateur_id: UUID, menu_id: str) -> 
     if menu_id == "previsions":
         _afficher_prevision(session, utilisateur_id)
         return
-    st.header("Tableau de bord")
     aujourd_hui = date.today()
     debut_defaut = aujourd_hui.replace(day=1) - timedelta(days=365)
     periode = st.date_input("Période des ventes", (debut_defaut, aujourd_hui),

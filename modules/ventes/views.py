@@ -26,7 +26,7 @@ def _afficher_devis(session: Session, utilisateur_id: UUID) -> None:
     if devis:
         st.dataframe(
             [
-                {"Numéro": element.numero, "Client": next((client.nom for client in clients if client.id == element.client_id), str(element.client_id)),
+                {"Numéro": element.numero, "Client": next((client.nom for client in clients if client.id == element.client_id), "Client indisponible"),
                  "Date": element.date_devis, "Valide jusqu'au": element.valide_jusqu_au,
                  "Statut": element.statut, "Lignes": len(services.lignes_du_devis(session, utilisateur_id, element.id))}
                 for element in devis
@@ -126,7 +126,7 @@ def _afficher_commandes(session: Session, utilisateur_id: UUID) -> None:
     noms_clients = {contact.id: contact.nom for contact in contacts}
     st.dataframe(
         [
-            {"Numéro": commande.numero, "Client": noms_clients.get(commande.client_id, str(commande.client_id)),
+            {"Numéro": commande.numero, "Client": noms_clients.get(commande.client_id, "Client indisponible"),
              "Date": commande.date_commande, "Statut": commande.statut}
             for commande in commandes
         ],
@@ -140,9 +140,10 @@ def _afficher_livraisons(session: Session, utilisateur_id: UUID) -> None:
     livraisons = services.lister_livraisons(session, utilisateur_id)
     entrepots = services_stocks.lister_entrepots(session, utilisateur_id, inclure_inactifs=True)
     entrepots_par_id = {entrepot.id: f"{entrepot.code} — {entrepot.nom}" for entrepot in entrepots}
+    commandes_par_id = {commande.id: commande.numero for commande in services.lister_commandes(session, utilisateur_id)}
     st.dataframe(
         [
-            {"Numéro": livraison.numero, "Commande ID": str(livraison.commande_id),
+            {"Numéro": livraison.numero, "Commande": commandes_par_id.get(livraison.commande_id, "Commande indisponible"),
              "Entrepôt": entrepots_par_id.get(livraison.entrepot_id, str(livraison.entrepot_id)),
              "Date": livraison.date_livraison, "Statut": livraison.statut}
             for livraison in livraisons

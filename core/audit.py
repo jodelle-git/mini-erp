@@ -6,9 +6,12 @@ import json
 from typing import Any
 from uuid import UUID
 
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from core.permissions import exiger_permission
 from modules.noyau.models import JournalAudit
+from modules.noyau.models import Utilisateur
 
 
 def enregistrer_audit(
@@ -33,3 +36,20 @@ def enregistrer_audit(
     )
     session.add(entree)
     return entree
+
+
+def lister_activites_recentes(
+    session: Session, utilisateur_connecte_id: UUID, limite: int = 8
+) -> list[dict[str, object]]:
+    """Retourne les événements récents du journal avec un libellé d'acteur."""
+    exiger_permission(session, utilisateur_connecte_id, "noyau", "lire")
+    lignes = session.execute(
+        select(JournalAudit.horodatage, JournalAudit.module, JournalAudit.action,
+               JournalAudit.type_entite, Utilisateur.nom_utilisateur)
+        .outerjoin(Utilisateur, Utilisateur.id == JournalAudit.utilisateur_id)
+        .order_by(JournalAudit.horodatage.desc())
+        .limit(max(1, min(limite, 50)))
+    ).all()
+    return [{"horodatage": heure, "module": module, "action": action,
+             "entite": entite, "acteur": acteur or "Système"}
+            for heure, module, action, entite, acteur in lignes]

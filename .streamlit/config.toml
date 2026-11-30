@@ -1,3 +1,10 @@
-# Configuration Streamlit de base; les secrets locaux restent dans secrets.toml.
+[theme]
+base = "light"
+primaryColor = "#0F4C5C"
+backgroundColor = "#F7F5F0"
+secondaryBackgroundColor = "#FFFFFF"
+textColor = "#21333A"
+font = "sans serif"
+
 [server]
 headless = true

@@ -8,7 +8,7 @@ from typing import Any
 from uuid import UUID
 
 from sqlalchemy import (
-    JSON, Boolean, CheckConstraint, DateTime, ForeignKey, Numeric, String, Table,
+    JSON, Boolean, CheckConstraint, DateTime, ForeignKey, Numeric, SmallInteger, String, Table,
     Text, UniqueConstraint, Uuid, Column, func, text,
 )
 from sqlalchemy.orm import Mapped, mapped_column
@@ -54,6 +54,26 @@ class Role(Base):
     __tablename__ = "roles"
     code: Mapped[str] = mapped_column(String(40), nullable=False, unique=True)
     libelle: Mapped[str] = mapped_column(String(100), nullable=False)
+
+
+class Entreprise(Base):
+    """Paramètres de l'entreprise associés à l'espace de données courant."""
+
+    __tablename__ = "entreprise"
+    __table_args__ = (
+        UniqueConstraint("singleton", name="uq_entreprise_singleton"),
+        CheckConstraint("singleton = 1", name="ck_entreprise_singleton"),
+        CheckConstraint("length(trim(nom)) > 0", name="ck_entreprise_nom_non_vide"),
+        CheckConstraint("length(devise) BETWEEN 3 AND 4", name="ck_entreprise_devise"),
+        CheckConstraint("tva_par_defaut >= 0 AND tva_par_defaut <= 100", name="ck_entreprise_tva"),
+    )
+    singleton: Mapped[int] = mapped_column(SmallInteger, nullable=False, default=1, server_default=text("1"))
+    nom: Mapped[str] = mapped_column(String(160), nullable=False)
+    adresse: Mapped[str | None] = mapped_column(String(500))
+    ville: Mapped[str] = mapped_column(String(100), nullable=False)
+    pays: Mapped[str] = mapped_column(String(100), nullable=False)
+    devise: Mapped[str] = mapped_column(String(4), nullable=False, server_default=text("'FCFA'"))
+    tva_par_defaut: Mapped[Decimal] = mapped_column(Numeric(5, 2), nullable=False, server_default=text("19.25"))
 
 
 class Contact(Base):

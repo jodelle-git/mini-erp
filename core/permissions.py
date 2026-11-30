@@ -16,6 +16,7 @@ ROLES_AUTORISES: dict[str, str] = {
     "magasinier": "Magasinier",
     "comptable": "Comptable",
     "manager_rh": "Manager RH",
+    "direction": "Direction",
 }
 ACTIONS_AUTORISEES = frozenset({"lire", "creer", "modifier", "supprimer"})
 

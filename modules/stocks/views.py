@@ -63,7 +63,6 @@ def _afficher_entrepots(session: Session, utilisateur_id: UUID) -> None:
 
 def _afficher_mouvements(session: Session, utilisateur_id: UUID) -> None:
     """Affiche les mouvements et le formulaire d'ajustement manuel."""
-    st.subheader("Mouvements de stock")
     entrepots = services.lister_entrepots(session, utilisateur_id)
     produits = [produit for produit in services_noyau.lister_produits(session, utilisateur_id) if produit.actif]
     if not entrepots:
@@ -80,7 +79,8 @@ def _afficher_mouvements(session: Session, utilisateur_id: UUID) -> None:
         [
             {
                 "Date": mouvement.date_mouvement,
-                "Produit": produits_par_id[mouvement.produit_id].reference if mouvement.produit_id in produits_par_id else str(mouvement.produit_id),
+                "Produit": (f"{produits_par_id[mouvement.produit_id].reference} — {produits_par_id[mouvement.produit_id].nom}"
+                            if mouvement.produit_id in produits_par_id else "Produit indisponible"),
                 "Type": mouvement.type,
                 "Sens": mouvement.sens,
                 "Quantité": mouvement.quantite,

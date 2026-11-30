@@ -10,18 +10,18 @@ from decimal import Decimal, ROUND_HALF_UP
 from typing import Any
 from uuid import UUID
 
-from sqlalchemy import func, select
+from sqlalchemy import delete, func, select
 from sqlalchemy.orm import Session
 
 from core.audit import enregistrer_audit
 from core.auth import hacher_mot_de_passe
 from core.base import Base
-from core.database import SessionLocale, creer_tables, moteur
 from core.permissions import ROLES_AUTORISES
 from core.registry import charger_registre
 from modules.noyau.models import (
     CategorieProduit,
     Contact,
+    Entreprise,
     Produit,
     Role,
     Utilisateur,
@@ -47,6 +47,10 @@ TVA = Decimal("19.25")
 COMPTES_DEMO: dict[str, tuple[str, str, str]] = {
     "admin": ("admin@techdistrib.cm", "Aline", "Tchana"),
     "vendeur": ("vendeur@techdistrib.cm", "Mireille", "Nguema"),
+    "vendeur2": ("vendeur2@techdistrib.cm", "Armand", "Fouda"),
+    "vendeur3": ("vendeur3@techdistrib.cm", "Nadia", "Biloa"),
+    "direction": ("direction@techdistrib.cm", "Directeur", "Général"),
+    "visiteur": ("visiteur@techdistrib.cm", "Visiteur", "Démo"),
     "magasinier": ("magasinier@techdistrib.cm", "Samuel", "Nkoa"),
     "comptable": ("comptable@techdistrib.cm", "Clarisse", "Mbarga"),
     "manager_rh": ("manager.rh@techdistrib.cm", "Ruth", "Manga"),
@@ -172,6 +176,11 @@ def _charger_comptes_et_roles(session: Session) -> tuple[dict[str, Utilisateur],
                         role_id=role.id, module=module, action=action
                     ))
 
+    session.execute(delete(permissions_role).where(
+        permissions_role.c.role_id == roles["direction"].id,
+        permissions_role.c.action.in_(["creer", "modifier", "supprimer"]),
+    ))
+
     manquant = [nom for nom in COMPTES_DEMO if session.scalar(
         select(Utilisateur.id).where(Utilisateur.nom_utilisateur == nom)
     ) is None]
@@ -198,7 +207,14 @@ def _charger_comptes_et_roles(session: Session) -> tuple[dict[str, Utilisateur],
         elif not compte.actif:
             compte.actif = True
 
-        role = roles[nom]
+        role = roles[
+            "vendeur" if nom in {"vendeur", "vendeur2", "vendeur3"}
+            else "direction" if nom == "visiteur" else nom
+        ]
+        if nom == "visiteur":
+            session.execute(delete(utilisateur_roles).where(
+                utilisateur_roles.c.utilisateur_id == compte.id
+            ))
         association = session.execute(select(utilisateur_roles.c.utilisateur_id).where(
             utilisateur_roles.c.utilisateur_id == compte.id,
             utilisateur_roles.c.role_id == role.id,
@@ -243,6 +259,21 @@ def _vider_donnees_metier(session: Session) -> dict[str, int]:
 def _creer_referentiels(session: Session, utilisateurs: dict[str, Utilisateur]) -> dict[str, Any]:
     """Crée départements, employés, contacts, catégories et produits du distributeur."""
     admin_id = utilisateurs["admin"].id
+    entreprise = Entreprise(
+        singleton=1,
+        nom=ENTREPRISE,
+        ville="Yaoundé",
+        pays="Cameroun",
+        devise="FCFA",
+        tva_par_defaut=TVA,
+    )
+    session.add(entreprise)
+    session.flush()
+    _auditer_creation(session, admin_id, "noyau", entreprise,
+                      {"nom": entreprise.nom, "ville": entreprise.ville,
+                       "pays": entreprise.pays, "devise": entreprise.devise,
+                       "tva_par_defaut": str(entreprise.tva_par_defaut)})
+
     departements: dict[str, Departement] = {}
     for code, nom in DEPARTEMENTS:
         departement = Departement(code=code, nom=nom)
@@ -258,6 +289,10 @@ def _creer_referentiels(session: Session, utilisateurs: dict[str, Utilisateur]) 
         ("comptable", "Clarisse", "Mbarga", "FIN"),
         (None, "François", "Etoa", "LOG"),
         ("manager_rh", "Ruth", "Manga", "FIN"),
+        ("vendeur2", "Armand", "Fouda", "COM"),
+        ("vendeur3", "Nadia", "Biloa", "COM"),
+        ("direction", "Directeur", "Général", "COM"),
+        ("visiteur", "Visiteur", "Démo", "COM"),
     ]
     employes: list[Employe] = []
     for index, (compte_nom, prenom, nom, code_departement) in enumerate(fiches, start=1):
@@ -279,7 +314,7 @@ def _creer_referentiels(session: Session, utilisateurs: dict[str, Utilisateur]) 
                            "utilisateur_id": employe.utilisateur_id})
 
     manager_rh = employes[5]
-    for employe in employes[:5]:
+    for employe in employes[:5] + employes[6:8]:
         employe.manager_id = manager_rh.id
         _auditer_creation(session, admin_id, "rh", employe,
                           {"manager_id": manager_rh.id, "manager": manager_rh.prenom})
@@ -353,6 +388,7 @@ def _creer_referentiels(session: Session, utilisateurs: dict[str, Utilisateur]) 
 
     session.commit()
     return {
+        "entreprise": entreprise,
         "departements": departements,
         "employes": employes,
         "categories": categories,
@@ -390,8 +426,8 @@ def _creer_stocks_initiaux(
             session, utilisateur_id, douala.id, produit.id, "entree", quantite_douala,
             "Stock initial de démonstration TechDistrib Cameroun",
         )
-    # Les stocks d'ouverture précèdent les commandes historiques d'environ un mois.
-    date_ouverture = _date_mois(date.today().replace(day=1), -12)
+    # Les stocks d'ouverture précèdent les deux années de commandes historiques.
+    date_ouverture = _date_mois(date.today().replace(day=1), -24)
     mouvements_initiaux = list(session.scalars(select(MouvementStock).where(
         MouvementStock.type == "ajustement",
         MouvementStock.origine_type == "ajustement_manuel",
@@ -452,13 +488,13 @@ def _historiser_documents(
 
 def _creer_commandes_historiques(
     session: Session,
-    utilisateur_vendeur_id: UUID,
+    vendeurs: list[Utilisateur],
     utilisateur_comptable_id: UUID,
     admin_id: UUID,
     clients: list[Contact],
     produits: list[Produit],
 ) -> tuple[int, int, int, int]:
-    """Génère douze cohortes mensuelles via les services de vente et facturation."""
+    """Génère vingt-quatre cohortes mensuelles réparties entre trois vendeurs."""
     commandes_creees = 0
     factures_validees = 0
     paiements_crees = 0
@@ -467,9 +503,9 @@ def _creer_commandes_historiques(
     mois_courant = aujourd_hui.replace(day=1)
     produits_vendables = produits[5:]  # Les cinq références sous le seuil restent intactes.
 
-    for index_mois in range(12):
-        debut_mois = _date_mois(mois_courant, index_mois - 11)
-        nb_commandes = 3 + index_mois // 3
+    for index_mois in range(24):
+        debut_mois = _date_mois(mois_courant, index_mois - 23)
+        nb_commandes = 4 + index_mois // 6
         if debut_mois.month == 9:
             nb_commandes += 5
         for index_commande in range(nb_commandes):
@@ -487,9 +523,10 @@ def _creer_commandes_historiques(
                 for produit in selection
             ]
             client = ALEA.choice(clients)
+            vendeur = vendeurs[commandes_creees % len(vendeurs)]
             devis = services_ventes.creer_devis(
                 session,
-                utilisateur_vendeur_id,
+                vendeur.id,
                 client.id,
                 lignes,
                 valide_jusqu_au=aujourd_hui + timedelta(days=30),
@@ -499,7 +536,7 @@ def _creer_commandes_historiques(
             enregistrer_audit(session, admin_id, "ventes", "seed_devise", devis,
                               {"devise": "XAF", "libelle": "FCFA"})
             session.commit()
-            resultat = services_ventes.confirmer_devis(session, utilisateur_vendeur_id, devis.id)
+            resultat = services_ventes.confirmer_devis(session, vendeur.id, devis.id)
             facture = resultat.facture
             _historiser_documents(
                 session, admin_id, resultat.commande, resultat.livraison, facture, date_commande
@@ -670,8 +707,31 @@ def _creer_donnees_rh(
 
 def initialiser_demo() -> dict[str, int]:
     """Réinitialise les données métier et recrée le jeu TechDistrib Cameroun."""
-    creer_tables(moteur)
-    with SessionLocale() as session:
+    from core.setup import creer_premiere_entreprise
+    from core.tenancy import (
+        creer_session_entreprise,
+        creer_tables_registre,
+        lister_entreprises,
+        initialiser_espace,
+    )
+
+    creer_tables_registre()
+    entreprise_registre = next(
+        (element for element in lister_entreprises() if element.identifiant == "techdistrib"), None
+    )
+    if entreprise_registre is None:
+        mot_de_passe = os.environ.get(MOT_DE_PASSE_ENV, "")
+        if not mot_de_passe:
+            raise RuntimeError(f"Définissez {MOT_DE_PASSE_ENV} pour initialiser l'espace TechDistrib.")
+        creer_premiere_entreprise(
+            ENTREPRISE, "techdistrib", "Yaoundé", "Cameroun", "FCFA", TVA,
+            "admin", mot_de_passe,
+        )
+        entreprise_registre = next(
+            element for element in lister_entreprises() if element.identifiant == "techdistrib"
+        )
+    initialiser_espace(entreprise_registre.identifiant, entreprise_registre.emplacement)
+    with creer_session_entreprise("techdistrib") as session:
         utilisateurs, _ = _charger_comptes_et_roles(session)
         lignes_supprimees = _vider_donnees_metier(session)
         session.commit()
@@ -690,7 +750,7 @@ def initialiser_demo() -> dict[str, int]:
         )
         commandes, factures, paiements, retards = _creer_commandes_historiques(
             session,
-            utilisateurs["vendeur"].id,
+            [utilisateurs["vendeur"], utilisateurs["vendeur2"], utilisateurs["vendeur3"]],
             utilisateurs["comptable"].id,
             utilisateurs["admin"].id,
             donnees["clients"],
@@ -731,7 +791,7 @@ def main() -> None:
     print(f"Jeu de démonstration créé pour {ENTREPRISE} — Yaoundé, Cameroun")
     for nom, valeur in resume.items():
         print(f"- {nom.replace('_', ' ').capitalize()} : {valeur}")
-    print("Comptes : admin, vendeur, magasinier, comptable, manager_rh")
+    print("Comptes : admin, vendeur, vendeur2, vendeur3, direction, visiteur, magasinier, comptable, manager_rh")
     print(f"Mot de passe des comptes créés : variable d'environnement {MOT_DE_PASSE_ENV}")
 
 

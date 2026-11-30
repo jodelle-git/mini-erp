@@ -109,7 +109,6 @@ def _modifier_produit_crud(
 
 def _afficher_contacts(session: Session, utilisateur_id: UUID) -> None:
     """Affiche la liste filtrable et les formulaires de contacts."""
-    st.subheader("Contacts")
     recherche = st.text_input("Rechercher un contact", key="noyau_contacts_recherche")
     type_label = st.selectbox("Type", ["Tous", "Client", "Fournisseur"], key="noyau_contacts_type")
     type_filtre = {"Tous": None, "Client": "client", "Fournisseur": "fournisseur"}[type_label]
@@ -195,7 +194,6 @@ def _afficher_utilisateurs(session: Session, utilisateur_id: UUID) -> None:
     if "admin" not in roles_utilisateur(session, utilisateur_id):
         st.error("La gestion des utilisateurs est réservée à l'administrateur.")
         return
-    st.subheader("Utilisateurs et rôles")
     utilisateurs = services.lister_utilisateurs(session, utilisateur_id)
     roles = services.lister_roles(session, utilisateur_id)
     codes_roles = [role.code for role in roles]

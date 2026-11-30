@@ -15,6 +15,7 @@ from sqlalchemy.orm import Session
 from core.audit import enregistrer_audit
 from core.auth import hacher_mot_de_passe
 from core.permissions import a_permission
+from core.ui import nom_colonne
 
 
 def _colonnes_editables(modele: type[Any], inclure_secret: bool = False) -> list[Any]:
@@ -155,11 +156,30 @@ def _valeurs_formulaire(
 
 def _libelle_objet(objet: object) -> str:
     """Retourne une étiquette courte pour un objet de liste."""
+    if getattr(objet, "prenom", None) or getattr(objet, "nom", None):
+        return f"{getattr(objet, 'prenom', '')} {getattr(objet, 'nom', '')}".strip()
+    if getattr(objet, "titre", None):
+        return str(getattr(objet, "titre"))
     for attribut in ("nom", "libelle", "reference", "code", "email", "numero"):
         valeur = getattr(objet, attribut, None)
         if valeur:
-            return f"{valeur} · {getattr(objet, 'id', '')}"
+            return str(valeur)
     return str(getattr(objet, "id", objet))
+
+
+def _libelle_ligne_reference(ligne: Any) -> str:
+    """Construit un libellé humain à partir d'une ligne référencée."""
+    if ligne.get("prenom") or ligne.get("nom"):
+        return f"{ligne.get('prenom', '')} {ligne.get('nom', '')}".strip()
+    if ligne.get("reference") and ligne.get("nom"):
+        return f"{ligne['reference']} — {ligne['nom']}"
+    if ligne.get("code") and ligne.get("nom"):
+        return f"{ligne['code']} — {ligne['nom']}"
+    for cle in ("nom", "titre", "libelle", "reference", "numero", "nom_utilisateur", "code", "email"):
+        valeur = ligne.get(cle)
+        if valeur:
+            return str(valeur)
+    return "Référence"
 
 
 def _afficher_liste(
@@ -196,13 +216,32 @@ def _afficher_liste(
             objet for objet in objets
             if any(recherche in str(getattr(objet, colonne.key, "") or "").casefold() for colonne in colonnes)
         ]
-    lignes = [
-        {"id": str(getattr(objet, "id")), **{
-            colonne.key: str(getattr(objet, colonne.key)) if getattr(objet, colonne.key) is not None else ""
-            for colonne in colonnes
-        }}
-        for objet in objets
-    ]
+    references: dict[str, dict[object, str]] = {}
+    colonnes_visibles = []
+    for colonne in colonnes:
+        if colonne.key == "id" or colonne.key.endswith("_id") and not colonne.foreign_keys:
+            continue
+        reference = next(iter(colonne.foreign_keys), None)
+        if reference is not None:
+            table = reference.column.table
+            lignes_reference = session.execute(select(table)).mappings().all()
+            references[colonne.key] = {
+                ligne[reference.column.key]: _libelle_ligne_reference(ligne)
+                for ligne in lignes_reference
+            }
+        colonnes_visibles.append((colonne, reference))
+    lignes = []
+    for objet in objets:
+        ligne: dict[str, str] = {}
+        for colonne, reference in colonnes_visibles:
+            valeur = getattr(objet, colonne.key, None)
+            if reference is not None:
+                valeur_affichee = ("—" if valeur is None else
+                                   references[colonne.key].get(valeur, "Référence indisponible"))
+            else:
+                valeur_affichee = str(valeur) if valeur is not None else ""
+            ligne[nom_colonne(colonne.key)] = valeur_affichee
+        lignes.append(ligne)
     st.dataframe(lignes, use_container_width=True, hide_index=True)
     return objets
 
@@ -227,7 +266,6 @@ def afficher_crud(
     if not a_permission(session, utilisateur_id, module, "lire"):
         st.error("Vous n'avez pas le droit de consulter ces données.")
         return
-    st.subheader(titre or modele.__name__)
     objets = _afficher_liste(
         session, modele, utilisateur_id, service_lister, filtre_colonne, filtre_options
     )
