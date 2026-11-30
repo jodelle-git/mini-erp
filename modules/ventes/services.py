@@ -23,6 +23,29 @@ from modules.ventes.models import (
 )
 
 
+def donnees_commandes_analytiques(
+    session: Session, utilisateur_id: UUID, debut: date, fin: date
+) -> list[dict[str, object]]:
+    """Expose les lignes de commandes valides au tableau Analytics."""
+    exiger_permission(session, utilisateur_id, "analytics", "lire")
+    lignes = session.execute(
+        select(CommandeVente.id, CommandeVente.date_commande, CommandeVente.client_id,
+               CommandeVente.vendeur_id, LigneCommandeVente.produit_id,
+               LigneCommandeVente.quantite, LigneCommandeVente.prix_unitaire,
+               LigneCommandeVente.remise_pct)
+        .join(LigneCommandeVente, LigneCommandeVente.commande_id == CommandeVente.id)
+        .where(CommandeVente.statut.in_({"confirmee", "en_cours", "livree"}),
+               CommandeVente.date_commande >= debut, CommandeVente.date_commande <= fin)
+    ).all()
+    resultat: list[dict[str, object]] = []
+    for commande_id, date_commande, client_id, vendeur_id, produit_id, quantite, prix, remise in lignes:
+        montant_ht = quantite * prix * (1 - remise / 100)
+        resultat.append({"commande_id": commande_id, "date": date_commande, "client_id": client_id,
+                         "vendeur_id": vendeur_id, "produit_id": produit_id,
+                         "quantite": quantite, "montant_ht": montant_ht})
+    return resultat
+
+
 @dataclass(frozen=True)
 class LigneDevisSaisie:
     """Ligne demandée à la création d'un devis, basée sur le catalogue."""

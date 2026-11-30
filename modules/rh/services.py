@@ -184,6 +184,13 @@ def lister_employes(
     return list(session.scalars(requete.order_by(Employe.nom, Employe.prenom)).all())
 
 
+def referentiel_employes_analytics(session: Session, utilisateur_id: UUID) -> dict[UUID, str]:
+    """Fournit les noms de vendeurs aux rapports Analytics sans exposer les fiches RH."""
+    exiger_permission(session, utilisateur_id, "analytics", "lire")
+    return {employe.id: f"{employe.prenom} {employe.nom}"
+            for employe in session.scalars(select(Employe)).all()}
+
+
 def creer_employe(
     session: Session,
     utilisateur_id: UUID,

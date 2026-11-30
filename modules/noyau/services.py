@@ -303,6 +303,21 @@ def obtenir_contact_fournisseur(session: Session, utilisateur_id: UUID, contact_
     return contact
 
 
+def referentiel_analytics(session: Session, utilisateur_id: UUID) -> dict[str, dict[UUID, object]]:
+    """Fournit les libellés du référentiel partagé aux rapports Analytics."""
+    exiger_permission(session, utilisateur_id, "analytics", "lire")
+    produits = list(session.scalars(select(Produit)).all())
+    contacts = list(session.scalars(select(Contact)).all())
+    categories = list(session.scalars(select(CategorieProduit)).all())
+    return {
+        "produits": {p.id: {"reference": p.reference, "nom": p.nom,
+                            "cout_achat": p.cout_achat, "categorie_id": p.categorie_id}
+                     for p in produits},
+        "contacts": {c.id: c.nom for c in contacts},
+        "categories": {c.id: c.nom for c in categories},
+    }
+
+
 def creer_produit(
     session: Session,
     utilisateur_id: UUID,

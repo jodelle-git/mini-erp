@@ -8,7 +8,8 @@ MANIFEST = {
     ],
     "permissions": {
         "admin": ["lire", "creer", "modifier", "supprimer"],
-        "vendeur": ["lire"], "acheteur": ["lire"], "magasinier": ["lire"],
-        "comptable": ["lire"], "manager_rh": ["lire"],
+        "vendeur": ["lire", "creer"], "acheteur": ["lire", "creer"],
+        "magasinier": ["lire", "creer"], "comptable": ["lire", "creer"],
+        "manager_rh": ["lire", "creer"],
     },
 }

@@ -114,6 +114,10 @@ def main() -> None:
             from modules.rh.views import afficher_rh
 
             afficher_rh(session, utilisateur.id, menu.id)
+        elif module.id == "analytics":
+            from modules.analytics.views import afficher_analytics
+
+            afficher_analytics(session, utilisateur.id, menu.id)
         else:
             st.info("Cette entrée de navigation est déclarée dans le manifeste du module.")
 

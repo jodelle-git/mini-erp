@@ -244,6 +244,28 @@ def lister_mouvements(session: Session, utilisateur_id: UUID, entrepot_id: UUID 
     return list(session.scalars(requete.order_by(MouvementStock.date_mouvement.desc())).all())
 
 
+def niveaux_analytics(session: Session, utilisateur_id: UUID) -> list[dict[str, object]]:
+    """Expose niveaux de stock calculés aux rapports Analytics."""
+    exiger_permission(session, utilisateur_id, "analytics", "lire")
+    from modules.noyau.services import lister_produits
+
+    produits = lister_produits(session, utilisateur_id)
+    entrepots = list(session.scalars(select(Entrepot).where(Entrepot.actif.is_(True))).all())
+    seuils = {(s.entrepot_id, s.produit_id): s.stock_minimum
+              for s in session.scalars(select(SeuilStock)).all()}
+    resultat: list[dict[str, object]] = []
+    for entrepot in entrepots:
+        for produit in produits:
+            quantite = calculer_niveau_stock(session, entrepot.id, produit.id)
+            seuil = seuils.get((entrepot.id, produit.id))
+            resultat.append({"entrepot": entrepot.nom, "produit_id": produit.id,
+                             "reference": produit.reference, "nom": produit.nom,
+                             "cout_achat": produit.cout_achat, "quantite": quantite,
+                             "seuil": seuil,
+                             "sous_seuil": seuil is not None and quantite < seuil})
+    return resultat
+
+
 def enregistrer_ajustement(
     session: Session,
     utilisateur_id: UUID,
