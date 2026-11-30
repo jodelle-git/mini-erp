@@ -59,6 +59,17 @@ def obtenir_entrepot_par_defaut(session: Session, utilisateur_id: UUID) -> Entre
     return entrepot
 
 
+def obtenir_entrepot(
+    session: Session, utilisateur_id: UUID, entrepot_id: UUID, module: str = "stocks"
+) -> Entrepot:
+    """Retourne un entrepôt actif après contrôle du droit du module appelant."""
+    exiger_permission(session, utilisateur_id, module, "lire")
+    entrepot = session.get(Entrepot, entrepot_id)
+    if entrepot is None or not entrepot.actif:
+        raise ValueError("L'entrepôt sélectionné est introuvable ou inactif.")
+    return entrepot
+
+
 def creer_entrepot(
     session: Session,
     utilisateur_id: UUID,
@@ -327,5 +338,36 @@ def creer_sorties_livraison(
         session.flush()
         enregistrer_audit(session, utilisateur_id, "stocks", "sortie_vente", mouvement,
                           {"livraison_id": livraison_id, "description": description, "quantite": quantite})
+        mouvements.append(mouvement)
+    return mouvements
+
+
+def creer_entrees_reception(
+    session: Session,
+    utilisateur_id: UUID,
+    reception_id: UUID,
+    entrepot_id: UUID,
+    lignes: list[tuple[UUID, Decimal, str]],
+) -> list[MouvementStock]:
+    """Crée les entrées issues d'une réception dans la transaction Achats appelante."""
+    exiger_permission(session, utilisateur_id, "achats", "modifier")
+    entrepot = obtenir_entrepot(session, utilisateur_id, entrepot_id, module="achats")
+    if not lignes:
+        raise ValueError("Une réception doit contenir au moins une ligne de stock.")
+    mouvements: list[MouvementStock] = []
+    for produit_id, quantite, description in lignes:
+        if quantite <= 0:
+            raise ValueError("La quantité reçue doit être strictement positive.")
+        mouvement_id = uuid4()
+        mouvement = MouvementStock(
+            id=mouvement_id, produit_id=produit_id, entrepot_id=entrepot.id,
+            type="achat", sens="entree", quantite=quantite,
+            origine_type="reception", origine_id=reception_id, cree_par=utilisateur_id,
+        )
+        session.add(mouvement)
+        session.flush()
+        enregistrer_audit(session, utilisateur_id, "stocks", "entree_achat", mouvement,
+                          {"reception_id": reception_id, "description": description,
+                           "quantite": quantite, "entrepot_id": entrepot.id})
         mouvements.append(mouvement)
     return mouvements

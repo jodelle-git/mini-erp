@@ -294,6 +294,15 @@ def obtenir_contact_client(session: Session, utilisateur_id: UUID, contact_id: U
     return contact
 
 
+def obtenir_contact_fournisseur(session: Session, utilisateur_id: UUID, contact_id: UUID) -> Contact:
+    """Retourne un contact actif portant le rôle fournisseur."""
+    exiger_permission(session, utilisateur_id, "noyau", "lire")
+    contact = session.get(Contact, contact_id)
+    if contact is None or not contact.actif or "fournisseur" not in types_du_contact(session, utilisateur_id, contact_id):
+        raise ValueError("Le contact sélectionné n'est pas un fournisseur actif.")
+    return contact
+
+
 def creer_produit(
     session: Session,
     utilisateur_id: UUID,

@@ -220,6 +220,8 @@ def afficher_crud(
     filtre_colonne: str | None = None,
     filtre_options: list[tuple[object, str]] | None = None,
     suppression_autorisee: bool = True,
+    creation_autorisee: bool = True,
+    modification_autorisee: bool = True,
 ) -> None:
     """Affiche le CRUD autorisé et délègue les écritures aux services fournis."""
     if not a_permission(session, utilisateur_id, module, "lire"):
@@ -229,8 +231,8 @@ def afficher_crud(
     objets = _afficher_liste(
         session, modele, utilisateur_id, service_lister, filtre_colonne, filtre_options
     )
-    peut_creer = a_permission(session, utilisateur_id, module, "creer")
-    peut_modifier = a_permission(session, utilisateur_id, module, "modifier")
+    peut_creer = creation_autorisee and a_permission(session, utilisateur_id, module, "creer")
+    peut_modifier = modification_autorisee and a_permission(session, utilisateur_id, module, "modifier")
     peut_supprimer = suppression_autorisee and a_permission(session, utilisateur_id, module, "supprimer")
 
     onglets: list[str] = ["Liste"]

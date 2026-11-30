@@ -3,6 +3,7 @@
 MANIFEST = {
     "id": "rh", "nom": "Ressources humaines", "icone": "👥",
     "menus": [
+        {"id": "departements", "libelle": "Départements"},
         {"id": "employes", "libelle": "Employés"},
         {"id": "conges", "libelle": "Demandes de congé"},
     ],

@@ -11,6 +11,7 @@ from typing import Any
 from uuid import UUID
 
 from sqlalchemy import func, select
+from sqlalchemy.orm import Session
 
 from core.audit import enregistrer_audit
 from core.auth import hacher_mot_de_passe
@@ -28,6 +29,9 @@ from modules.noyau.models import (
     types_contact,
     utilisateur_roles,
 )
+from modules.achats import services as services_achats
+from modules.crm import services as services_crm
+from modules.rh import services as services_rh
 from modules.rh.models import Departement, Employe
 from modules.stocks import services as services_stocks
 from modules.stocks.models import Entrepot, MouvementStock
@@ -45,6 +49,7 @@ COMPTES_DEMO: dict[str, tuple[str, str, str]] = {
     "vendeur": ("vendeur@techdistrib.cm", "Mireille", "Nguema"),
     "magasinier": ("magasinier@techdistrib.cm", "Samuel", "Nkoa"),
     "comptable": ("comptable@techdistrib.cm", "Clarisse", "Mbarga"),
+    "manager_rh": ("manager.rh@techdistrib.cm", "Ruth", "Manga"),
 }
 
 DEPARTEMENTS = [
@@ -252,7 +257,7 @@ def _creer_referentiels(session: Session, utilisateurs: dict[str, Utilisateur]) 
         ("magasinier", "Samuel", "Nkoa", "LOG"),
         ("comptable", "Clarisse", "Mbarga", "FIN"),
         (None, "François", "Etoa", "LOG"),
-        (None, "Ruth", "Manga", "FIN"),
+        ("manager_rh", "Ruth", "Manga", "FIN"),
     ]
     employes: list[Employe] = []
     for index, (compte_nom, prenom, nom, code_departement) in enumerate(fiches, start=1):
@@ -273,7 +278,12 @@ def _creer_referentiels(session: Session, utilisateurs: dict[str, Utilisateur]) 
                           {"prenom": prenom, "nom": nom, "departement": code_departement,
                            "utilisateur_id": employe.utilisateur_id})
 
-    responsables = {"COM": employes[1], "LOG": employes[2], "FIN": employes[3]}
+    manager_rh = employes[5]
+    for employe in employes[:5]:
+        employe.manager_id = manager_rh.id
+        _auditer_creation(session, admin_id, "rh", employe,
+                          {"manager_id": manager_rh.id, "manager": manager_rh.prenom})
+    responsables = {"COM": employes[1], "LOG": employes[2], "FIN": manager_rh}
     for code, responsable in responsables.items():
         departement = departements[code]
         departement.responsable_id = responsable.id
@@ -536,6 +546,128 @@ def _creer_commandes_historiques(
     return commandes_creees, factures_validees, paiements_crees, retards_sans_paiement
 
 
+def _creer_donnees_achats(
+    session: Session,
+    admin_id: UUID,
+    fournisseurs: list[Contact],
+    produits: list[Produit],
+    entrepot: Entrepot,
+) -> int:
+    """Crée quatre demandes, commandes fournisseur et réceptions cohérentes."""
+    nb_commandes = 0
+    for index in range(4):
+        demande = services_achats.creer_demande(session, admin_id, date.today())
+        produits_cibles = [produits[8 + index * 2], produits[9 + index * 2]]
+        for produit in produits_cibles:
+            services_achats.ajouter_ligne_demande(
+                session, admin_id, demande.id, produit.id,
+                Decimal(18 + index * 3), f"Réapprovisionnement {ENTREPRISE}",
+            )
+        commande = services_achats.creer_commande_depuis_demande(
+            session, admin_id, demande.id, fournisseurs[index].id
+        )
+        lignes_commande = services_achats.lister_lignes_commande(session, admin_id, commande.id)
+        services_achats.recevoir_commande(
+            session,
+            admin_id,
+            commande.id,
+            entrepot.id,
+            [(ligne.id, ligne.quantite) for ligne in lignes_commande],
+            date.today(),
+        )
+        nb_commandes += 1
+    return nb_commandes
+
+
+def _creer_opportunites(
+    session: Session,
+    vendeur_id: UUID,
+    employe_vendeur: Employe,
+    clients: list[Contact],
+    produits: list[Produit],
+) -> tuple[int, int]:
+    """Crée 60 opportunités réparties sur les six étapes CRM."""
+    aujourd_hui = date.today()
+    nombre_gagnees = 0
+    stages_ouverts = [
+        ("nouvelle", 10), ("qualification", 25),
+        ("proposition", 50), ("negociation", 75),
+    ]
+    for index in range(60):
+        if index < 12:
+            etape, probabilite = stages_ouverts[0]
+        elif index < 24:
+            etape, probabilite = stages_ouverts[1]
+        elif index < 36:
+            etape, probabilite = stages_ouverts[2]
+        elif index < 44:
+            etape, probabilite = stages_ouverts[3]
+        elif index < 52:
+            etape, probabilite = "perdue", 0
+        else:
+            etape, probabilite = "negociation", 80
+        client = clients[index % len(clients)]
+        opportunite = services_crm.creer_opportunite(
+            session,
+            vendeur_id,
+            titre=f"{client.nom} — renouvellement informatique {index + 1:02d}",
+            contact_id=client.id,
+            responsable_id=employe_vendeur.id,
+            etape=etape,
+            probabilite=probabilite,
+            montant_estime=Decimal(850000 + index * 72500),
+            date_cloture_prevue=aujourd_hui + timedelta(days=20 + index % 80),
+            motif_perte=("Budget reporté à l'exercice suivant" if etape == "perdue" else None),
+        )
+        if index >= 52:
+            produit = produits[8 + index % 30]
+            services_crm.gagner_opportunite_avec_devis(
+                session, vendeur_id, opportunite.id, produit.id,
+                Decimal(1 + index % 3), Decimal("0.00"),
+            )
+            nombre_gagnees += 1
+    return 60, nombre_gagnees
+
+
+def _creer_donnees_rh(
+    session: Session,
+    admin_id: UUID,
+    manager_rh_id: UUID,
+    employes: list[Employe],
+) -> int:
+    """Crée les types, allocations et demandes de congé RH de démonstration."""
+    services_rh.creer_type_conge(session, admin_id, "ANNUEL", "Congé annuel", True)
+    services_rh.creer_type_conge(session, admin_id, "MALADIE", "Congé maladie", False)
+    services_rh.creer_type_conge(session, admin_id, "EXCEPTIONNEL", "Congé exceptionnel", True)
+    annees = {date.today().year, date.today().year - 1}
+    for employe in employes:
+        for annee in annees:
+            services_rh.definir_allocation_conge(
+                session, admin_id, employe.id, "ANNUEL", annee, Decimal("25.00")
+            )
+            services_rh.definir_allocation_conge(
+                session, admin_id, employe.id, "EXCEPTIONNEL", annee, Decimal("5.00")
+            )
+
+    demandes_creees = 0
+    aujourd_hui = date.today()
+    for index in range(18):
+        employe = employes[index % 5]  # Les cinq fiches hors manager forment son équipe.
+        debut = aujourd_hui - timedelta(days=20 + index * 11)
+        demande = services_rh.creer_demande_conge(
+            session, manager_rh_id, employe.id, "ANNUEL", debut,
+            debut + timedelta(days=1 + index % 2),
+            f"Demande de congé de démonstration {index + 1:02d}",
+        )
+        decision = index % 3
+        if decision == 0:
+            services_rh.traiter_demande_conge(session, manager_rh_id, demande.id, True)
+        elif decision == 1:
+            services_rh.traiter_demande_conge(session, manager_rh_id, demande.id, False)
+        demandes_creees += 1
+    return demandes_creees
+
+
 def initialiser_demo() -> dict[str, int]:
     """Réinitialise les données métier et recrée le jeu TechDistrib Cameroun."""
     creer_tables(moteur)
@@ -548,6 +680,14 @@ def initialiser_demo() -> dict[str, int]:
         entrepot_yde, entrepot_douala = _creer_stocks_initiaux(
             session, utilisateurs["admin"].id, donnees["produits"]
         )
+        commandes_crm, opportunites_gagnees = _creer_opportunites(
+            session, utilisateurs["vendeur"].id, donnees["employes"][1],
+            donnees["clients"], donnees["produits"],
+        )
+        demandes_conge = _creer_donnees_rh(
+            session, utilisateurs["admin"].id, utilisateurs["manager_rh"].id,
+            donnees["employes"],
+        )
         commandes, factures, paiements, retards = _creer_commandes_historiques(
             session,
             utilisateurs["vendeur"].id,
@@ -555,6 +695,10 @@ def initialiser_demo() -> dict[str, int]:
             utilisateurs["admin"].id,
             donnees["clients"],
             donnees["produits"],
+        )
+        commandes_achat = _creer_donnees_achats(
+            session, utilisateurs["admin"].id, donnees["fournisseurs"],
+            donnees["produits"], entrepot_yde,
         )
 
         return {
@@ -566,6 +710,10 @@ def initialiser_demo() -> dict[str, int]:
             "produits": len(donnees["produits"]),
             "clients": len(donnees["clients"]),
             "fournisseurs": len(donnees["fournisseurs"]),
+            "commandes_achat_receptionnees": commandes_achat,
+            "opportunites": commandes_crm,
+            "opportunites_gagnees_avec_devis": opportunites_gagnees,
+            "demandes_conge": demandes_conge,
             "commandes_vente": commandes,
             "factures_validees": factures,
             "paiements": paiements,
@@ -583,7 +731,7 @@ def main() -> None:
     print(f"Jeu de démonstration créé pour {ENTREPRISE} — Yaoundé, Cameroun")
     for nom, valeur in resume.items():
         print(f"- {nom.replace('_', ' ').capitalize()} : {valeur}")
-    print("Comptes : admin, vendeur, magasinier, comptable")
+    print("Comptes : admin, vendeur, magasinier, comptable, manager_rh")
     print(f"Mot de passe des comptes créés : variable d'environnement {MOT_DE_PASSE_ENV}")
 
 

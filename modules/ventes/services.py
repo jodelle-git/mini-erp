@@ -111,7 +111,7 @@ def creer_devis(
     devis = Devis(
         numero=_numero("DV"), client_id=client.id, cree_par=employe.id,
         date_devis=date.today(), valide_jusqu_au=valide_jusqu_au,
-        statut="brouillon", devise="XOF",
+        statut="brouillon", devise="XAF",
     )
     session.add(devis)
     try:
@@ -137,6 +137,57 @@ def creer_devis(
     except Exception:
         session.rollback()
         raise
+    return devis
+
+
+def creer_devis_brouillon_crm(
+    session: Session,
+    utilisateur_id: UUID,
+    opportunite_id: UUID,
+    client_id: UUID,
+    lignes: list[LigneDevisSaisie],
+    valide_jusqu_au: date | None = None,
+) -> Devis:
+    """Crée un devis brouillon CRM dans la transaction de conversion appelante."""
+    exiger_permission(session, utilisateur_id, "crm", "modifier")
+    exiger_permission(session, utilisateur_id, "ventes", "creer")
+    if not lignes:
+        raise ValueError("Ajoutez au moins une ligne au devis issu de l'opportunité.")
+    from modules.noyau.services import obtenir_contact_client, obtenir_produit
+    from modules.rh.services import obtenir_employe_du_compte
+
+    client = obtenir_contact_client(session, utilisateur_id, client_id)
+    employe = obtenir_employe_du_compte(session, utilisateur_id, "creer")
+    produits = []
+    for saisie in lignes:
+        if saisie.quantite <= 0:
+            raise ValueError("La quantité d'une ligne doit être strictement positive.")
+        if saisie.remise_pct < 0 or saisie.remise_pct > 100:
+            raise ValueError("La remise doit être comprise entre 0 et 100 %.")
+        produits.append((saisie, obtenir_produit(session, utilisateur_id, saisie.produit_id)))
+
+    devis = Devis(
+        numero=_numero("DV"), client_id=client.id, opportunite_id=opportunite_id,
+        cree_par=employe.id, date_devis=date.today(), valide_jusqu_au=valide_jusqu_au,
+        statut="brouillon", devise="XAF",
+    )
+    session.add(devis)
+    session.flush()
+    for saisie, produit in produits:
+        ligne_devis = LigneDevis(
+            devis_id=devis.id, produit_id=produit.id, description=produit.nom,
+            quantite=saisie.quantite, prix_unitaire=produit.prix_vente,
+            taux_tva=produit.taux_tva, remise_pct=saisie.remise_pct,
+        )
+        session.add(ligne_devis)
+        session.flush()
+        enregistrer_audit(session, utilisateur_id, "ventes", "creer_ligne_devis_crm", ligne_devis,
+                          {"opportunite_id": opportunite_id, "reference": produit.reference,
+                           "quantite": saisie.quantite})
+    enregistrer_audit(session, utilisateur_id, "ventes", "creer_devis_crm", devis,
+                      {"opportunite_id": opportunite_id, "client_id": client.id,
+                       "nombre_lignes": len(produits), "statut": "brouillon"})
+    session.flush()
     return devis
 
 

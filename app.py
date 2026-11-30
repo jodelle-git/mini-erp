@@ -102,6 +102,18 @@ def main() -> None:
             from modules.facturation.views import afficher_facturation
 
             afficher_facturation(session, utilisateur.id, menu.id)
+        elif module.id == "achats":
+            from modules.achats.views import afficher_achats
+
+            afficher_achats(session, utilisateur.id, menu.id)
+        elif module.id == "crm":
+            from modules.crm.views import afficher_crm
+
+            afficher_crm(session, utilisateur.id, menu.id)
+        elif module.id == "rh":
+            from modules.rh.views import afficher_rh
+
+            afficher_rh(session, utilisateur.id, menu.id)
         else:
             st.info("Cette entrée de navigation est déclarée dans le manifeste du module.")
 
