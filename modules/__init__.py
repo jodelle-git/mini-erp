@@ -1,1 +1,1 @@
-"""Conteneur des domaines métier indépendants du mini-ERP."""
+"""Conteneur des domaines métier indépendants de Phronesis."""

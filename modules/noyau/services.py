@@ -276,6 +276,24 @@ def lister_produits(
     return list(session.scalars(requete.order_by(Produit.reference)).all())
 
 
+def obtenir_produit(session: Session, utilisateur_id: UUID, produit_id: UUID) -> Produit:
+    """Retourne un produit actif du référentiel après vérification du droit de lecture."""
+    exiger_permission(session, utilisateur_id, "noyau", "lire")
+    produit = session.get(Produit, produit_id)
+    if produit is None or not produit.actif:
+        raise ValueError("Produit introuvable ou inactif.")
+    return produit
+
+
+def obtenir_contact_client(session: Session, utilisateur_id: UUID, contact_id: UUID) -> Contact:
+    """Retourne un contact actif portant le rôle client."""
+    exiger_permission(session, utilisateur_id, "noyau", "lire")
+    contact = session.get(Contact, contact_id)
+    if contact is None or not contact.actif or "client" not in types_du_contact(session, utilisateur_id, contact_id):
+        raise ValueError("Le contact sélectionné n'est pas un client actif.")
+    return contact
+
+
 def creer_produit(
     session: Session,
     utilisateur_id: UUID,

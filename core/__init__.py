@@ -1,1 +1,1 @@
-"""Socle commun du mini-ERP : données, sécurité et registre des modules."""
+"""Socle commun de Phronesis : données, sécurité et registre des modules."""

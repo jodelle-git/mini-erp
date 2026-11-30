@@ -23,7 +23,8 @@ def _initialiser_schema() -> None:
 
 def _afficher_connexion() -> None:
     """Affiche et traite le formulaire de connexion."""
-    st.title("Mini-ERP")
+    st.title("Phronesis")
+    st.caption("ERP modulaire")
     st.subheader("Connexion")
     with st.form("formulaire_connexion"):
         identifiant = st.text_input("Nom d'utilisateur ou email")
@@ -41,6 +42,7 @@ def _afficher_connexion() -> None:
 
 def main() -> None:
     """Initialise le schéma et affiche uniquement la navigation autorisée."""
+    st.set_page_config(page_title="Phronesis", page_icon="📊", layout="wide")
     _initialiser_schema()
     with SessionLocale() as session:
         utilisateur = obtenir_utilisateur_connecte(session, st.session_state)
@@ -50,7 +52,8 @@ def main() -> None:
 
         registre = charger_registre()
         autorises = modules_autorises(session, utilisateur.id, registre)
-        st.sidebar.title("Mini-ERP")
+        st.sidebar.title("Phronesis")
+        st.sidebar.caption("ERP modulaire")
         st.sidebar.caption(f"Connecté : {utilisateur.nom_utilisateur}")
         roles = roles_utilisateur(session, utilisateur.id)
         noms_roles = [ROLES_AUTORISES.get(role, role) for role in sorted(roles)]
@@ -79,12 +82,26 @@ def main() -> None:
             key=f"menu_{module.id}",
         )
         menu = menus_par_id[menu_id]
-        st.title(f"{module.icone} {module.nom}")
+        st.title("Phronesis")
+        st.caption("ERP modulaire")
+        st.header(f"{module.icone} {module.nom}")
         st.subheader(menu.libelle)
         if module.id == "noyau":
             from modules.noyau.views import afficher_noyau
 
             afficher_noyau(session, utilisateur.id, menu.id)
+        elif module.id == "stocks":
+            from modules.stocks.views import afficher_stocks
+
+            afficher_stocks(session, utilisateur.id, menu.id)
+        elif module.id == "ventes":
+            from modules.ventes.views import afficher_ventes
+
+            afficher_ventes(session, utilisateur.id, menu.id)
+        elif module.id == "facturation":
+            from modules.facturation.views import afficher_facturation
+
+            afficher_facturation(session, utilisateur.id, menu.id)
         else:
             st.info("Cette entrée de navigation est déclarée dans le manifeste du module.")
 

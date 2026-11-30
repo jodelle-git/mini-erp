@@ -63,7 +63,7 @@ def charger_modeles() -> None:
 
 
 def creer_tables(moteur: Engine) -> None:
-    """Crée toutes les tables déclarées par les modules du mini-ERP."""
+    """Crée toutes les tables déclarées par les modules de Phronesis."""
     charger_modeles()
     Base.metadata.create_all(moteur)
 

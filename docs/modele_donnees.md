@@ -1,4 +1,4 @@
-# Modèle de données du mini-ERP
+# Modèle de données de Phronesis
 
 Modèle relationnel validé, avant implémentation des services. Les identifiants
 des entités sont des UUID (PostgreSQL `UUID`, SQLite `CHAR(36)`). Chaque entité

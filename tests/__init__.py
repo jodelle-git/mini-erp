@@ -1,1 +1,1 @@
-"""Emplacement des tests automatisés du mini-ERP."""
+"""Emplacement des tests automatisés de Phronesis."""

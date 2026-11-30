@@ -1,7 +1,6 @@
-# Mini-ERP
+# Phronesis
 
-Mini-ERP modulaire inspiré d'Odoo, réalisé avec Python et Streamlit. Le socle
-et le module Noyau sont implémentés; les autres modules restent à développer.
+ERP modulaire inspiré d'Odoo, réalisé avec Python et Streamlit.
 
 ## Prérequis
 
@@ -26,7 +25,7 @@ python -m scripts.seed_base
 streamlit run app.py
 ```
 
-L'application affiche l'écran de connexion; après initialisation des données,
+Phronesis affiche l'écran de connexion; après initialisation des données,
 connectez-vous avec le compte admin de démonstration.
 La commande `python -m scripts.init_db` crée le schéma local SQLite et affiche
 le nombre et le nom de chaque table.
@@ -34,6 +33,9 @@ le nombre et le nom de chaque table.
 compte `admin`. Le script demande un mot de passe masqué si
 `ERP_ADMIN_PASSWORD` n'est pas défini; le mot de passe n'est jamais inscrit en
 clair dans les fichiers du projet.
+
+Le sous-titre de l'application est « ERP modulaire ». Les écrans essentiels
+disponibles sont le Noyau, les Stocks, les Ventes et la Facturation.
 
 Les tests unitaires des services Noyau et des permissions se lancent avec la
 bibliothèque standard :
