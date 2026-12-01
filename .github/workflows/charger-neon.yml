@@ -1,0 +1,40 @@
+name: Charger la base Neon
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  charger-neon:
+    name: Initialiser et charger TechDistrib
+    runs-on: ubuntu-latest
+    env:
+      DATABASE_URL: ${{ secrets.DATABASE_URL }}
+      ERP_ADMIN_PASSWORD: ${{ secrets.ERP_ADMIN_PASSWORD }}
+      ERP_DEMO_PASSWORD: ${{ secrets.ERP_DEMO_PASSWORD }}
+      ERP_ENTREPRISE: techdistrib
+
+    steps:
+      - name: Récupérer le dépôt
+        uses: actions/checkout@v4
+
+      - name: Installer Python 3.13
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+          cache: pip
+          cache-dependency-path: requirements.txt
+
+      - name: Installer les dépendances
+        run: python -m pip install -r requirements.txt
+
+      - name: Créer les tables
+        run: python -m scripts.init_db
+
+      - name: Créer les rôles et le compte administrateur
+        run: python -m scripts.seed_base
+
+      - name: Charger les données de démonstration
+        run: python -m scripts.seed_demo
