@@ -85,6 +85,9 @@ def creer_moteur(
             curseur = connexion.cursor()  # type: ignore[attr-defined]
             curseur.execute(f'SET search_path TO "{schema_postgresql}", public')
             curseur.close()
+            # Le SET est transactionnel avec psycopg; le valider évite que le
+            # rollback d'une session réinitialise le search_path du pool.
+            connexion.commit()  # type: ignore[attr-defined]
     return moteur
 
 
