@@ -499,6 +499,7 @@ def _creer_commandes_historiques(
     factures_validees = 0
     paiements_crees = 0
     retards_sans_paiement = 0
+    factures_anciennes = 0
     aujourd_hui = date.today()
     mois_courant = aujourd_hui.replace(day=1)
     produits_vendables = produits[5:]  # Les cinq références sous le seuil restent intactes.
@@ -547,36 +548,53 @@ def _creer_commandes_historiques(
             services_facturation.valider_facture(session, utilisateur_comptable_id, facture.id)
             factures_validees += 1
             etat = services_facturation.obtenir_etat_facture(session, facture)
-            scenario_paiement = commandes_creees % 5
-            if scenario_paiement in {0, 1}:
-                ratio = Decimal("1") if scenario_paiement == 0 else Decimal("0.40")
+            age_facture = (aujourd_hui - date_commande).days
+            if age_facture < 30:
+                # Une facture récente reste validée, sans paiement et non échue.
+                facture.date_echeance = date_commande + timedelta(days=30)
+                commandes_creees += 1
+                continue
+
+            if age_facture > 60:
+                scenario_paiement = factures_anciennes % 100
+                factures_anciennes += 1
+                if scenario_paiement < 70:
+                    ratio = Decimal("1")
+                elif scenario_paiement < 85:
+                    ratio = Decimal("0.40")
+                    # Paiement partiel avec délai renégocié : pas encore en retard.
+                    facture.date_echeance = aujourd_hui + timedelta(days=15)
+                elif scenario_paiement < 92:
+                    ratio = Decimal("0")
+                else:
+                    # Facture ancienne non échue après prolongation de délai.
+                    facture.date_echeance = aujourd_hui + timedelta(days=15)
+                    ratio = Decimal("0")
+            else:
+                # Les factures de 30 à 60 jours gardent une échéance future.
+                facture.date_echeance = aujourd_hui + timedelta(days=15)
+                scenario_paiement = commandes_creees % 5
+                ratio = (
+                    Decimal("1") if scenario_paiement == 0
+                    else Decimal("0.40") if scenario_paiement == 1
+                    else Decimal("0.65") if scenario_paiement == 3
+                    else Decimal("0")
+                )
+
+            if ratio > 0:
                 montant = (etat.total_ttc * ratio).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
                 services_facturation.enregistrer_paiement(
                     session,
                     utilisateur_comptable_id,
                     facture.id,
                     montant,
-                    "virement",
+                    "virement" if ratio == Decimal("1") else "cheque",
                     reference=f"TDC-DEMO-{commandes_creees + 1:04d}",
                     date_paiement=min(date_commande + timedelta(days=18), aujourd_hui),
                 )
                 paiements_crees += 1
-            elif scenario_paiement == 3:
-                montant = (etat.total_ttc * Decimal("0.65")).quantize(
-                    Decimal("0.01"), rounding=ROUND_HALF_UP
-                )
-                services_facturation.enregistrer_paiement(
-                    session,
-                    utilisateur_comptable_id,
-                    facture.id,
-                    montant,
-                    "cheque",
-                    reference=f"TDC-DEMO-{commandes_creees + 1:04d}",
-                    date_paiement=min(date_commande + timedelta(days=24), aujourd_hui),
-                )
-                paiements_crees += 1
             else:
-                if facture.date_echeance < aujourd_hui:
+                if age_facture > 60 and scenario_paiement < 92:
                     retards_sans_paiement += 1
             commandes_creees += 1
 
