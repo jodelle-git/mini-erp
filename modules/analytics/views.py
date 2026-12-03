@@ -12,7 +12,7 @@ import streamlit as st
 from sqlalchemy.orm import Session
 
 from core.permissions import a_permission
-from core.ui import PALETTE_GRAPHIQUES, afficher_carte_fcfa
+from core.ui import ECHELLE_GRAPHIQUES, PALETTE_GRAPHIQUES, afficher_carte_fcfa
 from modules.analytics.services import (
     construire_tableau,
     derniere_prevision,
@@ -72,7 +72,7 @@ def _graphique_ventes(df: pd.DataFrame) -> None:
         st.subheader("Top 10 produits")
         produits = df.groupby("produit", as_index=False)["montant_ht"].sum().nlargest(10, "montant_ht")
         st.plotly_chart(px.bar(produits.sort_values("montant_ht"), x="montant_ht", y="produit",
-                               color_discrete_sequence=PALETTE_GRAPHIQUES,
+                               color="montant_ht", color_continuous_scale=ECHELLE_GRAPHIQUES,
                                orientation="h", labels={"montant_ht": "Ventes HT", "produit": "Produit"}),
                         use_container_width=True)
         st.subheader("Répartition par catégorie")
@@ -83,13 +83,13 @@ def _graphique_ventes(df: pd.DataFrame) -> None:
         st.subheader("Top clients")
         clients = df.groupby("client", as_index=False)["montant_ht"].sum().nlargest(10, "montant_ht")
         st.plotly_chart(px.bar(clients.sort_values("montant_ht"), x="montant_ht", y="client",
-                               color_discrete_sequence=PALETTE_GRAPHIQUES,
+                               color="montant_ht", color_continuous_scale=ECHELLE_GRAPHIQUES,
                                orientation="h", labels={"montant_ht": "Ventes HT", "client": "Client"}),
                         use_container_width=True)
         st.subheader("Classement des vendeurs")
         vendeurs = df.groupby("vendeur", as_index=False)["montant_ht"].sum().sort_values("montant_ht", ascending=False)
         st.plotly_chart(px.bar(vendeurs, x="vendeur", y="montant_ht",
-                               color_discrete_sequence=PALETTE_GRAPHIQUES,
+                               color="montant_ht", color_continuous_scale=ECHELLE_GRAPHIQUES,
                                labels={"vendeur": "Vendeur", "montant_ht": "Ventes HT"}),
                         use_container_width=True)
 

@@ -15,7 +15,7 @@ from sqlalchemy.orm import Session
 from core.audit import enregistrer_audit
 from core.auth import hacher_mot_de_passe
 from core.permissions import a_permission
-from core.ui import nom_colonne
+from core.ui import nom_colonne, notifier_action
 
 
 def _colonnes_editables(modele: type[Any], inclure_secret: bool = False) -> list[Any]:
@@ -303,6 +303,7 @@ def afficher_crud(
                         enregistrer_audit(session, utilisateur_id, module, "creer", objet, details)
                         session.commit()
                     st.success("Enregistrement créé.")
+                    notifier_action("Enregistrement créé.")
                 except Exception as erreur:
                     session.rollback()
                     st.error(f"Création impossible : {erreur}")
@@ -335,6 +336,7 @@ def afficher_crud(
                         enregistrer_audit(session, utilisateur_id, module, "modifier", selection, details)
                         session.commit()
                     st.success("Enregistrement modifié.")
+                    notifier_action("Modifications enregistrées.")
                 except Exception as erreur:
                     session.rollback()
                     st.error(f"Modification impossible : {erreur}")
@@ -356,6 +358,7 @@ def afficher_crud(
                         session.delete(selection)
                         session.commit()
                     st.success("Enregistrement supprimé.")
+                    notifier_action("Enregistrement supprimé.")
                 except Exception as erreur:
                     session.rollback()
                     st.error(f"Suppression impossible : {erreur}")

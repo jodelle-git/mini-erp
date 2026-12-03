@@ -532,3 +532,17 @@ def traiter_demande_conge(
         session.rollback()
         raise
     return demande
+
+
+def prenoms_utilisateurs(
+    session: Session, utilisateur_id: UUID, comptes_ids: set[UUID]
+) -> dict[UUID, str]:
+    """Retourne les prénoms des auteurs liés à des comptes pour l'activité récente."""
+    exiger_permission(session, utilisateur_id, "noyau", "lire")
+    if not comptes_ids:
+        return {}
+    return dict(session.execute(
+        select(Employe.utilisateur_id, Employe.prenom).where(
+            Employe.utilisateur_id.in_(comptes_ids), Employe.actif.is_(True)
+        )
+    ).all())

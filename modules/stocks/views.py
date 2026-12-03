@@ -10,6 +10,7 @@ from sqlalchemy.orm import Session
 
 from core.crud import afficher_crud
 from core.permissions import a_permission
+from core.ui import afficher_barre_progression, afficher_etat_vide, notifier_action
 from modules.noyau import services as services_noyau
 from modules.stocks import services
 from modules.stocks.models import Entrepot
@@ -66,7 +67,7 @@ def _afficher_mouvements(session: Session, utilisateur_id: UUID) -> None:
     entrepots = services.lister_entrepots(session, utilisateur_id)
     produits = [produit for produit in services_noyau.lister_produits(session, utilisateur_id) if produit.actif]
     if not entrepots:
-        st.info("Créez d'abord un entrepôt.")
+        afficher_etat_vide("warehouse", "Aucun entrepôt", "Créez un entrepôt avant d’enregistrer des mouvements.")
         return
     filtre_entrepot = st.selectbox(
         "Entrepôt", entrepots,
@@ -109,6 +110,7 @@ def _afficher_mouvements(session: Session, utilisateur_id: UUID) -> None:
                     session, utilisateur_id, filtre_entrepot.id, produit.id, sens, quantite, motif
                 )
                 st.success("Ajustement enregistré.")
+                notifier_action("Mouvement de stock enregistré.")
             except (ValueError, PermissionError) as erreur:
                 st.error(str(erreur))
 
@@ -117,7 +119,7 @@ def _afficher_niveaux_et_alertes(session: Session, utilisateur_id: UUID) -> None
     """Présente les soldes calculés et gère les seuils d'alerte."""
     entrepots = services.lister_entrepots(session, utilisateur_id)
     if not entrepots:
-        st.info("Créez d'abord un entrepôt.")
+        afficher_etat_vide("warehouse", "Aucun entrepôt", "Créez un entrepôt pour consulter ses niveaux de stock.")
         return
     entrepot = st.selectbox(
         "Entrepôt à analyser", entrepots,
@@ -140,6 +142,12 @@ def _afficher_niveaux_et_alertes(session: Session, utilisateur_id: UUID) -> None
         use_container_width=True,
         hide_index=True,
     )
+    st.markdown("#### Progression des niveaux de stock")
+    for niveau in niveaux:
+        if niveau.seuil is not None and niveau.seuil > 0:
+            afficher_barre_progression(
+                f"{niveau.reference} · {niveau.nom}", float(niveau.quantite), float(niveau.seuil)
+            )
     if not a_permission(session, utilisateur_id, "stocks", "modifier"):
         return
     produits = [produit for produit in services_noyau.lister_produits(session, utilisateur_id) if produit.actif]
@@ -155,6 +163,7 @@ def _afficher_niveaux_et_alertes(session: Session, utilisateur_id: UUID) -> None
             try:
                 services.definir_seuil(session, utilisateur_id, entrepot.id, produit.id, minimum)
                 st.success("Seuil enregistré.")
+            notifier_action("Seuil de stock enregistré.")
             except (ValueError, PermissionError) as erreur:
                 st.error(str(erreur))
 

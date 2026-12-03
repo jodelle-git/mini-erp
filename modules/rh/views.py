@@ -11,6 +11,7 @@ from sqlalchemy.orm import Session
 
 from core.crud import afficher_crud
 from core.permissions import a_permission
+from core.ui import afficher_barre_progression, afficher_etat_vide, notifier_action
 from modules.rh import services
 from modules.rh.models import DemandeConge, Departement, Employe
 
@@ -105,6 +106,9 @@ def _lister_demandes(
 ) -> list[object]:
     """Adapte la recherche au périmètre des congés autorisé pour ce rôle."""
     demandes = services.lister_demandes_conge(session, utilisateur_id)
+    if not demandes:
+        afficher_etat_vide("event_available", "Aucune demande de congé",
+                            "Les nouvelles demandes apparaîtront ici pour être suivies.")
     return [demande for demande in demandes
             if recherche in f"{demande.statut} {demande.motif or ''}".casefold()]
 
@@ -181,6 +185,7 @@ def _afficher_conges(session: Session, utilisateur_id: UUID) -> None:
                 try:
                     services.traiter_demande_conge(session, utilisateur_id, selection.id, True)
                     st.success("Demande approuvée.")
+                    notifier_action("Demande de congé approuvée.")
                 except (ValueError, PermissionError) as erreur:
                     st.error(str(erreur))
         with col_refuser:
@@ -188,6 +193,7 @@ def _afficher_conges(session: Session, utilisateur_id: UUID) -> None:
                 try:
                     services.traiter_demande_conge(session, utilisateur_id, selection.id, False)
                     st.success("Demande refusée.")
+                    notifier_action("Demande de congé refusée.")
                 except (ValueError, PermissionError) as erreur:
                     st.error(str(erreur))
 
@@ -213,6 +219,10 @@ def _afficher_conges(session: Session, utilisateur_id: UUID) -> None:
                     f"Allocation : {solde.jours_alloues} j · Jours approuvés consommés : "
                     f"{solde.jours_pris} j · Solde : {solde.solde} j"
                     + (" (type non déduit du solde)" if not solde.deduit_du_solde else "")
+                )
+                afficher_barre_progression(
+                    "Solde restant", float(max(solde.solde, Decimal("0"))),
+                    float(solde.jours_alloues),
                 )
             except (ValueError, PermissionError) as erreur:
                 st.error(str(erreur))
@@ -240,6 +250,7 @@ def _afficher_conges(session: Session, utilisateur_id: UUID) -> None:
                     str(type_allocation["code"]), annee_allocation, jours,
                 )
                 st.success("Allocation enregistrée.")
+                notifier_action("Allocation de congés enregistrée.")
             except (ValueError, PermissionError) as erreur:
                 st.error(str(erreur))
 
@@ -254,6 +265,7 @@ def _afficher_conges(session: Session, utilisateur_id: UUID) -> None:
                 try:
                     services.creer_type_conge(session, utilisateur_id, code, libelle, deduit)
                     st.success("Type de congé créé.")
+                    notifier_action("Type de congé créé.")
                 except (ValueError, PermissionError) as erreur:
                     st.error(str(erreur))
 

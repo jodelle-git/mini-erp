@@ -315,7 +315,7 @@ def confirmer_devis(
         )
         devis.statut = "converti"
         enregistrer_audit(session, utilisateur_id, "ventes", "confirmer", commande,
-                          {"devis_id": devis.id, "livraison_id": livraison.id,
+                          {"numero": commande.numero, "devis_id": devis.id, "livraison_id": livraison.id,
                            "facture_id": facture.id, "entrepot_id": entrepot.id})
         enregistrer_audit(session, utilisateur_id, "ventes", "convertir", devis,
                           {"ancien_statut": ancien_statut, "nouveau_statut": "converti"})

@@ -11,6 +11,7 @@ from sqlalchemy.orm import Session
 
 from core.crud import afficher_crud
 from core.permissions import a_permission, roles_utilisateur
+from core.ui import notifier_action, ouvrir_dialogue_creation
 from modules.noyau import services
 from modules.noyau.models import CategorieProduit, Produit
 
@@ -20,6 +21,7 @@ def _afficher_erreur(operation: str, fonction: Any, *arguments: object, **mots_c
     try:
         fonction(*arguments, **mots_cles)
         st.success(operation)
+        notifier_action(operation)
         return True
     except (ValueError, PermissionError) as erreur:
         st.error(str(erreur))
@@ -140,18 +142,21 @@ def _afficher_contacts(session: Session, utilisateur_id: UUID) -> None:
     index = 0
     if peut_creer:
         with panneaux[index]:
-            with st.form("noyau_contact_creer"):
-                nom = st.text_input("Nom", key="contact_creer_nom")
-                types = st.multiselect("Type(s)", ["client", "fournisseur"], key="contact_creer_types")
-                email = st.text_input("Email", key="contact_creer_email")
-                telephone = st.text_input("Téléphone", key="contact_creer_telephone")
-                adresse = st.text_area("Adresse", key="contact_creer_adresse")
-                soumettre = st.form_submit_button("Créer le contact")
-            if soumettre:
-                _afficher_erreur(
+            def formulaire_contact() -> None:
+                with st.form("noyau_contact_dialog_form"):
+                    nom = st.text_input("Nom")
+                    types = st.multiselect("Type(s)", ["client", "fournisseur"])
+                    email = st.text_input("Email")
+                    telephone = st.text_input("Téléphone")
+                    adresse = st.text_area("Adresse")
+                    soumettre = st.form_submit_button("Créer le contact", type="primary")
+                if soumettre and _afficher_erreur(
                     "Contact créé.", services.creer_contact, session, utilisateur_id,
                     nom, set(types), email or None, telephone or None, adresse or None,
-                )
+                ):
+                    st.rerun()
+
+            ouvrir_dialogue_creation("Créer un contact", formulaire_contact, "dialog_contact_creer")
         index += 1
     if peut_modifier:
         with panneaux[index]:
@@ -276,6 +281,33 @@ def afficher_noyau(session: Session, utilisateur_id: UUID, menu_id: str) -> None
     elif menu_id == "produits":
         categories = services.lister_categories(session, utilisateur_id)
         options_categories = [(categorie.id, categorie.nom) for categorie in categories]
+
+        def formulaire_produit() -> None:
+            with st.form("noyau_produit_dialog_form"):
+                reference = st.text_input("Référence")
+                nom = st.text_input("Nom")
+                unite = st.text_input("Unité", value="unité")
+                categorie = st.selectbox("Catégorie", [None, *[c.id for c in categories]],
+                                         format_func=lambda valeur: "— Aucune —" if valeur is None else next(c.nom for c in categories if c.id == valeur))
+                prix = Decimal(str(st.number_input("Prix de vente", min_value=0.0, step=1000.0)))
+                cout = Decimal(str(st.number_input("Coût d’achat", min_value=0.0, step=1000.0)))
+                tva = Decimal(str(st.number_input("TVA %", min_value=0.0, max_value=100.0, value=19.25)))
+                actif = st.checkbox("Actif", value=True)
+                soumettre = st.form_submit_button("Créer le produit", type="primary")
+            if soumettre:
+                try:
+                    _creer_produit_crud(session, utilisateur_id, {
+                        "reference": reference, "nom": nom, "unite": unite,
+                        "categorie_id": categorie, "prix_vente": prix, "cout_achat": cout,
+                        "taux_tva": tva, "actif": actif,
+                    })
+                    notifier_action("Produit créé.")
+                    st.rerun()
+                except (ValueError, PermissionError) as erreur:
+                    st.error(str(erreur))
+
+        if a_permission(session, utilisateur_id, "noyau", "creer"):
+            ouvrir_dialogue_creation("Créer un produit", formulaire_produit, "dialog_produit_creer")
         afficher_crud(
             session, Produit, "noyau", utilisateur_id, "Produits",
             service_creer=_creer_produit_crud,
@@ -284,6 +316,7 @@ def afficher_noyau(session: Session, utilisateur_id: UUID, menu_id: str) -> None
             filtre_colonne="categorie_id",
             filtre_options=options_categories,
             suppression_autorisee=False,
+            creation_autorisee=False,
         )
     elif menu_id == "categories":
         afficher_crud(

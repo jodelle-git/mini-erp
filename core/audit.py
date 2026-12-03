@@ -45,11 +45,13 @@ def lister_activites_recentes(
     exiger_permission(session, utilisateur_connecte_id, "noyau", "lire")
     lignes = session.execute(
         select(JournalAudit.horodatage, JournalAudit.module, JournalAudit.action,
-               JournalAudit.type_entite, Utilisateur.nom_utilisateur)
+               JournalAudit.type_entite, Utilisateur.nom_utilisateur, JournalAudit.details,
+               JournalAudit.utilisateur_id)
         .outerjoin(Utilisateur, Utilisateur.id == JournalAudit.utilisateur_id)
         .order_by(JournalAudit.horodatage.desc())
         .limit(max(1, min(limite, 50)))
     ).all()
     return [{"horodatage": heure, "module": module, "action": action,
-             "entite": entite, "acteur": acteur or "Système"}
-            for heure, module, action, entite, acteur in lignes]
+             "entite": entite, "acteur": acteur or "Système", "details": details or {},
+             "acteur_id": acteur_id}
+            for heure, module, action, entite, acteur, details, acteur_id in lignes]

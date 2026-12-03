@@ -6,9 +6,11 @@ from decimal import Decimal
 from uuid import UUID
 
 import streamlit as st
+import pandas as pd
 from sqlalchemy.orm import Session
 
 from core.permissions import a_permission
+from core.ui import afficher_etat_vide, notifier_action, styliser_statuts_tableau
 from modules.facturation import services
 from modules.noyau import services as services_noyau
 
@@ -18,7 +20,7 @@ def _afficher_factures(session: Session, utilisateur_id: UUID) -> None:
     etats = services.lister_factures(session, utilisateur_id)
     contacts = services_noyau.lister_contacts(session, utilisateur_id, actifs_seulement=False)
     noms_contacts = {contact.id: contact.nom for contact in contacts}
-    st.dataframe(
+    tableau_factures = pd.DataFrame(
         [
             {
                 "Numéro": etat.facture.numero,
@@ -36,11 +38,11 @@ def _afficher_factures(session: Session, utilisateur_id: UUID) -> None:
             }
             for etat in etats
         ],
-        use_container_width=True,
-        hide_index=True,
     )
+    st.dataframe(styliser_statuts_tableau(tableau_factures), use_container_width=True, hide_index=True)
     if not etats:
-        st.info("Aucune facture. Une facture brouillon sera générée lors de la confirmation d'une commande client.")
+        afficher_etat_vide("receipt_long", "Aucune facture pour l’instant",
+                            "Une facture brouillon sera créée à la confirmation d’une commande client.")
         return
     facture = st.selectbox(
         "Détail de facture", [etat.facture for etat in etats],
@@ -67,6 +69,7 @@ def _afficher_factures(session: Session, utilisateur_id: UUID) -> None:
             try:
                 services.valider_facture(session, utilisateur_id, facture.id)
                 st.success("Facture validée et verrouillée.")
+                notifier_action("Facture validée.")
             except (ValueError, PermissionError) as erreur:
                 st.error(str(erreur))
     elif facture.statut in {"validee", "partiellement_payee"} and peut_modifier:
@@ -89,6 +92,7 @@ def _afficher_factures(session: Session, utilisateur_id: UUID) -> None:
                     session, utilisateur_id, facture.id, montant, moyen, reference or None
                 )
                 st.success("Paiement enregistré; le statut de la facture a été recalculé.")
+                notifier_action("Paiement enregistré.")
             except (ValueError, PermissionError) as erreur:
                 st.error(str(erreur))
 

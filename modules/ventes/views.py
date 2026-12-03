@@ -11,6 +11,7 @@ import streamlit as st
 from sqlalchemy.orm import Session
 
 from core.permissions import a_permission
+from core.ui import afficher_etat_vide, notifier_action, ouvrir_dialogue_creation
 from modules.noyau import services as services_noyau
 from modules.stocks import services as services_stocks
 from modules.ventes import services
@@ -35,11 +36,12 @@ def _afficher_devis(session: Session, utilisateur_id: UUID) -> None:
             hide_index=True,
         )
     else:
-        st.info("Aucun devis pour le moment.")
+        afficher_etat_vide("request_quote", "Aucun devis pour l’instant",
+                            "Créez un devis pour démarrer une nouvelle vente.")
 
     peut_creer = a_permission(session, utilisateur_id, "ventes", "creer")
     if peut_creer and clients and produits:
-        with st.expander("Créer un devis", expanded=not devis):
+        def formulaire_devis() -> None:
             with st.form("ventes_devis_creation"):
                 client = st.selectbox(
                     "Client", clients,
@@ -84,8 +86,11 @@ def _afficher_devis(session: Session, utilisateur_id: UUID) -> None:
                         session, utilisateur_id, client.id, lignes, valide_jusqu_au
                     )
                     st.success(f"Devis {resultat.numero} créé en brouillon.")
+                    notifier_action(f"Devis {resultat.numero} créé.")
+                    st.rerun()
                 except (ValueError, PermissionError) as erreur:
                     st.error(str(erreur))
+        ouvrir_dialogue_creation("Créer un devis", formulaire_devis, "dialog_ventes_devis")
     elif peut_creer:
         st.info("Ajoutez au moins un contact de type client et un produit actif dans le Noyau.")
 
@@ -115,6 +120,7 @@ def _afficher_devis(session: Session, utilisateur_id: UUID) -> None:
                     f"Commande {resultat.commande.numero} confirmée, livraison "
                     f"{resultat.livraison.numero} validée et facture {resultat.facture.numero} créée en brouillon."
                 )
+                notifier_action("Devis confirmé, livraison validée et facture créée.")
             except (ValueError, PermissionError) as erreur:
                 st.error(str(erreur))
 

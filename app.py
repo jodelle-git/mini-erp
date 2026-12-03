@@ -32,12 +32,17 @@ from core.ui import (
     DESCRIPTIONS_ACCUEIL_PUBLIC,
     DESCRIPTIONS_MODULES,
     appliquer_style,
-    afficher_carte_fcfa,
+    afficher_selecteur_theme,
     afficher_barre_superieure,
+    afficher_carte_kpi,
+    afficher_etat_vide,
+    afficher_ligne_a_faire,
     afficher_entete_page,
     afficher_icone_application,
     afficher_indicateur_etapes,
     masquer_barre_laterale,
+    obtenir_theme_utilisateur,
+    formater_fcfa_compact,
 )
 
 
@@ -249,6 +254,85 @@ def _afficher_assistant_entreprise() -> None:
                 st.error(str(erreur))
 
 
+def _taches_a_faire(session: Any, utilisateur_id: UUID) -> list[dict[str, str]]:
+    """Construit les actions visibles à partir des permissions et services disponibles."""
+    taches: list[dict[str, str]] = []
+    aujourdhui = date.today()
+    roles = roles_utilisateur(session, utilisateur_id)
+    if roles.intersection({"comptable", "admin", "direction"}) and a_permission(session, utilisateur_id, "facturation", "lire"):
+        try:
+            from modules.facturation.services import lister_factures
+
+            en_retard = [etat for etat in lister_factures(session, utilisateur_id) if etat.en_retard]
+            if en_retard:
+                numeros = ", ".join(etat.facture.numero for etat in en_retard[:3])
+                taches.append({"titre": "Factures à relancer", "detail": f"{len(en_retard)} en retard · {numeros}",
+                               "module": "facturation", "menu": "factures", "icone": "receipt_long"})
+        except (PermissionError, ValueError):
+            pass
+
+    if roles.intersection({"magasinier", "acheteur", "admin", "direction"}) and a_permission(session, utilisateur_id, "stocks", "lire"):
+        try:
+            from modules.stocks.services import lister_entrepots, niveaux_entrepot
+
+            niveaux = [niveau for entrepot in lister_entrepots(session, utilisateur_id)
+                       for niveau in niveaux_entrepot(session, utilisateur_id, entrepot.id)
+                       if niveau.sous_seuil]
+            if niveaux:
+                details = ", ".join(niveau.reference for niveau in niveaux[:4])
+                taches.append({"titre": "Stocks sous le seuil", "detail": f"{len(niveaux)} produit(s) · {details}",
+                               "module": "stocks", "menu": "alertes", "icone": "inventory_2"})
+        except (PermissionError, ValueError):
+            pass
+
+    if roles.intersection({"manager_rh", "admin"}) and a_permission(session, utilisateur_id, "rh", "modifier"):
+        try:
+            from modules.rh.services import lister_demandes_conge
+
+            demandes = [demande for demande in lister_demandes_conge(session, utilisateur_id)
+                        if demande.statut == "soumise"]
+            if demandes:
+                prochaines = ", ".join(demande.date_debut.strftime("%d/%m") for demande in demandes[:3])
+                taches.append({"titre": "Congés à valider", "detail": f"{len(demandes)} demande(s) en attente · {prochaines}",
+                               "module": "rh", "menu": "conges", "icone": "event_available"})
+        except (PermissionError, ValueError):
+            pass
+
+    if roles.intersection({"vendeur", "admin", "direction"}) and a_permission(session, utilisateur_id, "crm", "lire"):
+        try:
+            from modules.crm.services import lister_activites, lister_opportunites
+
+            activites_retard = [activite for activite in lister_activites(session, utilisateur_id)
+                                if not activite.terminee and activite.echeance is not None
+                                and activite.echeance.date() <= aujourdhui]
+            opportunites = lister_opportunites(session, utilisateur_id)
+            clotures_a_suivre = [opportunite for opportunite in opportunites
+                                 if opportunite.etape not in {"gagnee", "perdue"}
+                                 and opportunite.date_cloture_prevue is not None
+                                 and opportunite.date_cloture_prevue <= aujourdhui]
+            relances = len(activites_retard) + len(clotures_a_suivre)
+            if relances:
+                noms = [activite.sujet for activite in activites_retard[:2]]
+                noms += [opportunite.titre for opportunite in clotures_a_suivre[:2]]
+                taches.append({"titre": "Opportunités à relancer", "detail": f"{relances} suivi(s) à faire · {', '.join(noms)}",
+                               "module": "crm", "menu": "activites", "icone": "support_agent"})
+        except (PermissionError, ValueError):
+            pass
+
+    if roles.intersection({"vendeur", "admin", "direction"}) and a_permission(session, utilisateur_id, "ventes", "lire"):
+        try:
+            from modules.ventes.services import lister_devis
+
+            devis_brouillon = [devis for devis in lister_devis(session, utilisateur_id)
+                               if devis.statut == "brouillon"]
+            if devis_brouillon:
+                taches.append({"titre": "Devis à finaliser", "detail": f"{len(devis_brouillon)} devis en brouillon",
+                               "module": "ventes", "menu": "devis", "icone": "request_quote"})
+        except (PermissionError, ValueError):
+            pass
+    return taches
+
+
 def _afficher_accueil(
     session: Any, utilisateur: Any, modules: tuple[ManifesteModule, ...], nom_entreprise: str
 ) -> None:
@@ -282,8 +366,20 @@ def _afficher_accueil(
         ca = tableau.kpi["ca"]
         commandes = tableau.kpi["commandes"]
         sous_seuil = len({ligne["produit_id"] for ligne in tableau.stocks if ligne["sous_seuil"]})
+        tendances_ca: list[float] = []
+        tendances_commandes: list[float] = []
+        mois_index = aujourdhui.year * 12 + aujourdhui.month - 1
+        for decalage in range(5, -1, -1):
+            index = mois_index - decalage
+            debut = date(index // 12, index % 12 + 1, 1)
+            prochain_index = index + 1
+            fin = date(prochain_index // 12, prochain_index % 12 + 1, 1) - timedelta(days=1)
+            stats_mois = construire_tableau(session, utilisateur.id, debut, min(fin, aujourdhui))
+            tendances_ca.append(float(stats_mois.kpi["ca"]))
+            tendances_commandes.append(float(stats_mois.kpi["commandes"]))
     except (ValueError, PermissionError):
         ca, commandes, sous_seuil = None, None, None
+        tendances_ca, tendances_commandes = [], []
 
     factures_retard: int | None = None
     if a_permission(session, utilisateur.id, "facturation", "lire"):
@@ -293,14 +389,30 @@ def _afficher_accueil(
 
     st.markdown("#### Indicateurs du mois")
     cartes = st.columns(4)
-    if ca is None:
-        cartes[0].metric("Chiffre d’affaires du mois", "n/a")
+    variation_ca = ((tendances_ca[-1] - tendances_ca[-2]) / abs(tendances_ca[-2]) * 100
+                    if len(tendances_ca) > 1 and tendances_ca[-2] else None)
+    variation_commandes = ((tendances_commandes[-1] - tendances_commandes[-2]) /
+                           abs(tendances_commandes[-2]) * 100
+                           if len(tendances_commandes) > 1 and tendances_commandes[-2] else None)
+    with cartes[0]:
+        afficher_carte_kpi("Chiffre d’affaires du mois", "n/a" if ca is None else formater_fcfa_compact(ca),
+                           tendances_ca, variation_ca)
+    with cartes[1]:
+        afficher_carte_kpi("Commandes du mois", "n/a" if commandes is None else commandes,
+                           tendances_commandes, variation_commandes)
+    with cartes[2]:
+        afficher_carte_kpi("Factures en retard", "n/a" if factures_retard is None else factures_retard)
+    with cartes[3]:
+        afficher_carte_kpi("Produits sous le seuil", "n/a" if sous_seuil is None else sous_seuil)
+
+    st.markdown("#### À faire aujourd’hui")
+    taches = _taches_a_faire(session, utilisateur.id)
+    if taches:
+        for index, tache in enumerate(taches):
+            afficher_ligne_a_faire(tache["titre"], tache["detail"], tache["module"],
+                                   tache["menu"], tache["icone"], f"tache_accueil_{index}")
     else:
-        with cartes[0]:
-            afficher_carte_fcfa("Chiffre d’affaires du mois", ca)
-    cartes[1].metric("Commandes du mois", commandes if commandes is not None else "n/a")
-    cartes[2].metric("Factures en retard", factures_retard if factures_retard is not None else "n/a")
-    cartes[3].metric("Produits sous le seuil", sous_seuil if sous_seuil is not None else "n/a")
+        afficher_etat_vide("task_alt", "Tout est à jour", "Aucune relance ni validation ne vous attend aujourd’hui.")
 
     st.markdown("#### Applications")
     colonnes = st.columns(4)
@@ -322,17 +434,38 @@ def _afficher_accueil(
         activites = lister_activites_recentes(session, utilisateur.id, 8)
     except PermissionError:
         activites = []
+    prenoms_auteurs: dict[UUID, str] = {}
+    if a_permission(session, utilisateur.id, "noyau", "lire"):
+        try:
+            from modules.rh.services import prenoms_utilisateurs
+
+            comptes_auteurs = {activite["acteur_id"] for activite in activites
+                               if isinstance(activite.get("acteur_id"), UUID)}
+            prenoms_auteurs = prenoms_utilisateurs(session, utilisateur.id, comptes_auteurs)
+        except PermissionError:
+            pass
     if not activites:
         st.info("Aucune activité enregistrée.")
     for activite in activites:
         date_heure = activite["horodatage"]
         date_affichee = date_heure.strftime("%d/%m/%Y %H:%M") if hasattr(date_heure, "strftime") else str(date_heure)
-        action = str(activite["action"]).replace("_", " ").capitalize()
-        module = str(activite["module"]).capitalize()
-        st.markdown(
-            f"`{date_affichee}` · **{module}** · {action} · "
-            f"{activite['entite']} · {activite['acteur']}"
-        )
+        details = activite.get("details", {})
+        details = details if isinstance(details, dict) else {}
+        action_brute = str(activite["action"])
+        acteur_id = activite.get("acteur_id")
+        acteur = prenoms_auteurs.get(acteur_id, str(activite["acteur"])) if isinstance(acteur_id, UUID) else str(activite["acteur"])
+        numero = details.get("numero")
+        if action_brute == "confirmer" and numero:
+            phrase = f"{acteur} a confirmé la commande {numero}"
+        elif action_brute in {"valider", "valider_facture"}:
+            phrase = f"{acteur} a validé {str(activite['entite']).casefold()}"
+        elif action_brute in {"creer", "creation", "creer_opportunite"}:
+            phrase = f"{acteur} a créé {str(activite['entite']).casefold()}"
+        elif action_brute.startswith("modifier"):
+            phrase = f"{acteur} a modifié {str(activite['entite']).casefold()}"
+        else:
+            phrase = f"{acteur} · {str(activite['module']).capitalize()} · {action_brute.replace('_', ' ')} · {str(activite['entite']).casefold()}"
+        st.markdown(f"`{date_affichee}` · {phrase}")
 
 
 def _afficher_navigation(
@@ -349,6 +482,10 @@ def _afficher_navigation(
     menus = [menu for menu in module.menus
              if not (module.id == "noyau" and menu.id == "utilisateurs"
                      and "direction" in roles and "admin" not in roles)]
+    route = st.session_state.get("route_a_ouvrir")
+    if isinstance(route, dict) and route.get("module") == module.id:
+        st.session_state[f"menu_{module.id}"] = route.get("menu")
+        st.session_state.pop("route_a_ouvrir", None)
     menu_id = st.sidebar.radio(
         "Pages", [menu.id for menu in menus],
         format_func=lambda identifiant: next(menu.libelle for menu in menus if menu.id == identifiant),
@@ -399,7 +536,7 @@ def _action_retour_applications(zone: Any) -> None:
 def main() -> None:
     """Initialise le schéma, affiche l'accueil et la navigation filtrée par droits."""
     st.set_page_config(page_title="Phronesis", page_icon="P", layout="wide", initial_sidebar_state="expanded")
-    appliquer_style()
+    appliquer_style(obtenir_theme_utilisateur(st.session_state.get("utilisateur_id")))
     _initialiser_schema()
     action = st.query_params.get("phronesis_action")
     if action == "logout":
@@ -451,6 +588,7 @@ def main() -> None:
             return
 
         st.session_state["nom_utilisateur"] = utilisateur.nom_utilisateur
+        afficher_selecteur_theme(utilisateur.id)
         afficher_barre_superieure(entreprise.nom, utilisateur.nom_utilisateur)
         registre = charger_registre()
         modules = modules_autorises(session, utilisateur.id, registre)
@@ -464,8 +602,6 @@ def main() -> None:
             module_actif = modules[0].id if modules else None
             st.session_state["module_actif"] = module_actif
         page_active = st.session_state.setdefault("page_active", "accueil")
-        if page_active != "module":
-            masquer_barre_laterale()
         roles = roles_utilisateur(session, utilisateur.id)
         module_choisi, menu_id = _afficher_navigation(modules, module_actif, roles)
         if page_active == "accueil" or module_choisi is None:
