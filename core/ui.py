@@ -252,7 +252,9 @@ def styliser_statuts_tableau(tableau: object) -> object:
         couleur = COULEURS_STATUT.get(code, COULEURS_STATUT["brouillon"])
         return f"background-color: color-mix(in srgb, {couleur} 16%, white); color: {couleur}; font-weight: 700; border-radius: 999px;"
 
-    return tableau.style.applymap(style_cellule, subset=["Statut"])
+    style = tableau.style
+    appliquer = getattr(style, "map", None) or style.applymap
+    return appliquer(style_cellule, subset=["Statut"])
 
 
 def afficher_carte_kpi(
