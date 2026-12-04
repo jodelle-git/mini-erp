@@ -274,8 +274,7 @@ def afficher_carte_kpi(
                               xaxis={"visible": False}, yaxis={"visible": False},
                               showlegend=False, paper_bgcolor="rgba(0,0,0,0)",
                               plot_bgcolor="rgba(0,0,0,0)")
-            st.plotly_chart(fig, use_container_width=True, config={"displayModeBar": False})
-
+            st.plotly_chart(fig, use_container_width=True, config={"displayModeBar": False}, key=f"kpi_{titre}_{prefixe}{suffixe}")
 
 def afficher_etat_vide(icone: str, titre: str, message: str) -> None:
     """Présente un état vide illustré et encourageant de manière homogène."""
