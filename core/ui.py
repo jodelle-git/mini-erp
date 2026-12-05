@@ -55,13 +55,94 @@ DESCRIPTIONS_MODULES = {
 DESCRIPTIONS_ACCUEIL_PUBLIC = {
     "noyau": "Contacts, produits et utilisateurs",
     "ventes": "Devis, commandes et livraisons",
-    "achats": "Fournisseurs, commandes et réceptions",
+    "achats": "Fournisseurs et réceptions", 
     "stocks": "Niveaux, mouvements et alertes",
     "facturation": "Factures, paiements et relances",
     "crm": "Opportunités et suivi commercial",
     "rh": "Employés et congés",
     "analytics": "Indicateurs et prévisions",
 }
+
+# Pictogrammes originaux de Phronesis : traits blancs et touche dorée,
+# affichés sur un carré dégradé violet vers rose (voir la classe .phr-icone).
+_OR = "#E8B04A"
+ICONES_SVG = {
+    "noyau": (
+        '<circle cx="24" cy="24" r="17"/>'
+        '<circle cx="24" cy="24" r="10"/>'
+        f'<circle cx="24" cy="24" r="3.6" fill="{_OR}" stroke="{_OR}"/>'
+    ),
+    "ventes": (
+        '<path d="M6 41 H42"/>'
+        '<path d="M8 33 L18 23 L26 29 L38 14"/>'
+        f'<path d="M30 12 H39 V21" stroke="{_OR}"/>'
+    ),
+    "achats": (
+        '<path d="M9 24 L24 17 L39 24 V36 L24 43 L9 36 Z"/>'
+        '<path d="M9 24 L24 31 L39 24"/>'
+        '<path d="M24 31 V43"/>'
+        f'<path d="M24 4 V15 M19 10 L24 15 L29 10" stroke="{_OR}"/>'
+    ),
+    "stocks": (
+        f'<path d="M24 7 L41 15 L24 23 L7 15 Z" fill="{_OR}" stroke="{_OR}" fill-opacity="0.85"/>'
+        '<path d="M7 24 L24 32 L41 24"/>'
+        '<path d="M7 33 L24 41 L41 33"/>'
+    ),
+    "facturation": (
+        '<path d="M12 6 H30 L38 14 V42 H12 Z"/>'
+        '<path d="M30 6 V14 H38"/>'
+        '<path d="M18 21 H27"/>'
+        f'<path d="M18 31 L23 36 L32 26" stroke="{_OR}"/>'
+    ),
+    "crm": (
+        '<path d="M8 8 H26 Q30 8 30 12 V20 Q30 24 26 24 H17 L11 30 V24 H8 Q4 24 4 20 V12 Q4 8 8 8 Z"/>'
+        f'<path d="M20 28 V30 Q20 34 24 34 H31 L37 40 V34 H40 Q44 34 44 30 V22 Q44 18 40 18 H34" stroke="{_OR}"/>'
+    ),
+    "rh": (
+        '<circle cx="24" cy="15" r="5.5"/>'
+        '<path d="M13 39 Q13 27 24 27 Q35 27 35 39"/>'
+        f'<circle cx="9" cy="21" r="3.6" fill="{_OR}" stroke="{_OR}"/>'
+        f'<circle cx="39" cy="21" r="3.6" fill="{_OR}" stroke="{_OR}"/>'
+        f'<path d="M3 37 Q3 30 9 30" stroke="{_OR}"/>'
+        f'<path d="M45 37 Q45 30 39 30" stroke="{_OR}"/>'
+    ),
+    "analytics": (
+        '<path d="M6 41 H42"/>'
+        '<path d="M11 37 V28"/>'
+        '<path d="M21 37 V20"/>'
+        '<path d="M31 37 V24"/>'
+        f'<path d="M38 5 L39.7 9.8 L44.5 11.5 L39.7 13.2 L38 18 L36.3 13.2 L31.5 11.5 L36.3 9.8 Z" '
+        f'fill="{_OR}" stroke="{_OR}" stroke-width="1"/>'
+    ),
+}
+
+# Noms d'icônes Material déjà utilisés dans l'application, ramenés au module
+# correspondant : l'ancien appel afficher_icone_application("shopping_cart")
+# affiche donc automatiquement le nouveau pictogramme des Ventes.
+ALIAS_ICONES = {
+    "home": "noyau", "house": "noyau", "hub": "noyau",
+    "shopping_cart": "ventes", "shopping_cart_checkout": "ventes", "point_of_sale": "ventes",
+    "shopping_bag": "achats", "local_shipping": "achats", "inventory": "achats",
+    "inventory_2": "stocks", "archive": "stocks", "warehouse": "stocks", "layers": "stocks",
+    "receipt_long": "facturation", "receipt": "facturation", "request_quote": "facturation",
+    "handshake": "crm", "contact_phone": "crm", "forum": "crm",
+    "groups": "rh", "diversity_3": "rh", "people": "rh", "badge": "rh",
+    "query_stats": "analytics", "monitoring": "analytics", "bar_chart": "analytics",
+    "insights": "analytics", "analytics": "analytics",
+}
+
+
+def icone_module_html(code: str) -> str:
+    """Retourne le HTML du pictogramme d'un module dans son carré dégradé."""
+    contenu = ICONES_SVG.get(code)
+    if contenu is None:
+        return ""
+    svg = (
+        '<svg viewBox="0 0 48 48" width="34" height="34" fill="none" stroke="#FFFFFF" '
+        'stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" '
+        f'xmlns="http://www.w3.org/2000/svg">{contenu}</svg>'
+    )
+    return f'<div class="phr-icone">{svg}</div>'
 
 
 def appliquer_style(theme: str = "Orchidée") -> None:
@@ -118,12 +199,20 @@ def appliquer_style(theme: str = "Orchidée") -> None:
             transform: translateY(-1px); }
         div.stButton > button[kind="primary"], div.stFormSubmitButton > button[kind="primary"] {
             background: var(--phr-primary); border-color: var(--phr-primary); color: white; }
-        .st-key-public_creer button, .st-key-public_demo button[kind="primary"],
+        .st-key-public_creer button,
         .phr-action-primary button { background: var(--phr-accent) !important;
             border-color: var(--phr-accent) !important; color: white !important; }
         div.stButton > button[kind="secondary"] { background: transparent; border: 1px solid var(--phr-primary); }
         div.stButton > button:hover { background-color: var(--phr-accent); color: #FFFFFF; }
         div.stButton > button[kind="secondary"]:hover { border-color: var(--phr-accent); color: var(--phr-texte); }
+        /* « Découvrir la démo » : bouton en contour, pour garder un seul bouton fuchsia */
+        .st-key-public_demo button, .st-key-public_demo button[kind="primary"],
+        .st-key-public_demo button[kind="secondary"] {
+            background: transparent !important; color: var(--phr-primary) !important;
+            border: 1.5px solid var(--phr-primary) !important; font-weight: 650; }
+        .st-key-public_demo button:hover {
+            background: var(--phr-primary) !important; color: #FFFFFF !important;
+            border-color: var(--phr-primary) !important; }
         [data-testid="stDataFrame"] { border: 1px solid var(--phr-border); border-radius: 10px; }
         .phr-page-rule { border: 0; border-top: 1px solid var(--phr-border); margin: .3rem 0 1rem; }
         .phr-topbar { position: sticky; top: 0; z-index: 1000; display: flex; align-items: center;
@@ -132,7 +221,11 @@ def appliquer_style(theme: str = "Orchidée") -> None:
             box-shadow: 0 2px 10px rgba(59,26,74,.07); }
         .phr-topbar-left, .phr-topbar-right { display: flex; align-items: center; gap: 1.1rem; }
         .phr-topbar-brand { color: var(--phr-primary); text-decoration: none; font-size: 1.2rem;
-            font-weight: 800; letter-spacing: -.04em; }
+            font-weight: 800; letter-spacing: -.04em; display: inline-flex; align-items: center; gap: .55rem; }
+        .phr-logo { display: inline-flex; align-items: center; justify-content: center;
+            width: 30px; height: 30px; border-radius: 9px; color: #FFFFFF; font-weight: 800;
+            font-size: 1.05rem; letter-spacing: 0;
+            background: linear-gradient(135deg, var(--phr-primary), var(--phr-accent)); }
         .phr-topbar-company { color: var(--phr-texte); font-weight: 600; }
         .phr-topbar-user { color: var(--phr-texte); }
         .phr-topbar-logout { color: var(--phr-primary); text-decoration: none; font-weight: 650;
@@ -153,14 +246,22 @@ def appliquer_style(theme: str = "Orchidée") -> None:
             border-radius: 12px; color: var(--phr-or); font-weight: 700; font-size: 1.05rem;
             background: rgba(59,26,74,.18); }
         [data-testid="stVerticalBlockBorderWrapper"]:has(.phr-app-name) { height: 220px; min-height: 220px;
-            border-radius: 16px; box-shadow: 0 3px 12px rgba(15,76,92,.07);
+            border-radius: 16px; box-shadow: 0 3px 12px rgba(59,26,74,.07);
             transition: transform .18s ease, box-shadow .18s ease; }
         [data-testid="stVerticalBlockBorderWrapper"]:has(.phr-app-name):hover {
-            transform: translateY(-3px); box-shadow: 0 10px 22px rgba(15,76,92,.14); }
+            transform: translateY(-3px); box-shadow: 0 10px 22px rgba(123,45,142,.18); }
         [data-testid="stVerticalBlockBorderWrapper"]:has(.phr-app-name)
             [data-testid="stIconMaterial"] { color: #FFFFFF !important; background: var(--phr-primary);
             font-size: 1.55rem !important; border-radius: 14px; width: 48px; height: 48px;
             padding: 11px; box-sizing: border-box; }
+        /* Pictogrammes originaux des modules */
+        .phr-icone { display: inline-flex; align-items: center; justify-content: center;
+            width: 58px; height: 58px; border-radius: 17px;
+            background: linear-gradient(135deg, var(--phr-primary) 0%, var(--phr-accent) 100%);
+            box-shadow: 0 6px 14px rgba(123,45,142,.28), inset 0 1px 0 rgba(255,255,255,.25);
+            margin-bottom: .2rem; transition: transform .18s ease; }
+        [data-testid="stVerticalBlockBorderWrapper"]:has(.phr-app-name):hover .phr-icone {
+            transform: scale(1.06) rotate(-2deg); }
         .phr-app-name { color: var(--phr-ink); font-weight: 750; font-size: 1.05rem; margin-top: .5rem; }
         .phr-app-description { color: var(--phr-texte); opacity: .76; font-size: .9rem; line-height: 1.4; margin-top: .35rem; }
         .phr-grid-actions-spacer { height: 32px; }
@@ -338,7 +439,8 @@ def afficher_barre_superieure(nom_entreprise: str, nom_utilisateur: str) -> None
     utilisateur = escape(nom_utilisateur)
     st.markdown(
         '<header class="phr-topbar"><div class="phr-topbar-left">'
-        '<a class="phr-topbar-brand" href="?phronesis_action=home">Phronesis</a>'
+        '<a class="phr-topbar-brand" href="?phronesis_action=home">'
+        '<span class="phr-logo">P</span>Phronesis</a>'
         f'<span class="phr-topbar-company">{nom}</span></div>'
         '<div class="phr-topbar-right">'
         f'<span class="phr-topbar-user">{utilisateur}</span>'
@@ -411,8 +513,16 @@ def afficher_entete_page(
 
 
 def afficher_icone_application(icone: str) -> None:
-    """Affiche une icône Material monochrome dans son carré d'application."""
-    st.markdown(f":material/{icone}:")
+    """Affiche le pictogramme d'un module, ou une icône Material à défaut.
+
+    Accepte soit le code du module (« ventes »), soit l'ancien nom d'icône
+    Material (« shopping_cart ») : les deux donnent le même pictogramme.
+    """
+    code = icone if icone in ICONES_SVG else ALIAS_ICONES.get(icone)
+    if code is not None:
+        st.markdown(icone_module_html(code), unsafe_allow_html=True)
+    else:
+        st.markdown(f":material/{icone}:")
 
 
 def nom_colonne(colonne: str) -> str:

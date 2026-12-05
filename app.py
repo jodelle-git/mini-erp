@@ -92,7 +92,7 @@ def _afficher_accueil_public(entreprises: tuple[EntrepriseRegistre, ...]) -> Non
     masquer_barre_laterale()
     st.markdown(
         '<section class="phr-welcome"><div class="phr-welcome-copy">'
-        '<h1>Phronesis</h1>'
+        '<h1><span class="phr-logo" style="width:54px;height:54px;font-size:1.9rem;border-radius:15px;margin-right:.9rem;vertical-align:middle;border:2px solid rgba(255,255,255,.35)">P</span>Phronesis</h1>'
         '<div class="phr-slogan">Pilotez toute votre entreprise depuis un seul outil.</div>'
         '<p>Ventes, achats, stocks, facturation, CRM, ressources humaines et analyses : '
         'des modules connectés autour des mêmes données, pour décider vite et sans ressaisie.</p>'
@@ -161,12 +161,11 @@ def _afficher_accueil_public(entreprises: tuple[EntrepriseRegistre, ...]) -> Non
                 st.markdown(f"#### {titre}")
                 st.write(detail)
     st.markdown(
-        '<footer class="phr-public-footer">Phronesis · ERP modulaire · '
-        "Projet de Système d'Information, ENSPY</footer>",
+        '<footer class="phr-public-footer">Phronesis · ERP modulaire pour les PME africaines'
+        "</footer>",
         unsafe_allow_html=True,
     )
-
-
+    
 def _afficher_assistant_entreprise() -> None:
     """Collecte les paramètres initiaux et connecte le premier administrateur."""
     masquer_barre_laterale()
