@@ -65,16 +65,20 @@ def _afficher_connexion(entreprises: tuple[EntrepriseRegistre, ...]) -> None:
         with st.container(border=True):
             st.markdown("#### Reprenez votre activité")
             with st.form("formulaire_connexion"):
-                codes = [entreprise.identifiant for entreprise in entreprises]
-                code_entreprise = st.selectbox(
-                    "Entreprise", codes,
-                    format_func=lambda code: next(e.nom for e in entreprises if e.identifiant == code),
+                code_saisi = st.text_input(
+                    "Identifiant de l'entreprise",
+                    value="techdistrib",
                     key="connexion_entreprise",
+                    help="Pour l'espace de démonstration : techdistrib",
                 )
+                code_entreprise = code_saisi.strip().lower()
                 identifiant = st.text_input("Nom d'utilisateur ou email")
                 mot_de_passe = st.text_input("Mot de passe", type="password")
                 soumettre = st.form_submit_button("Se connecter", type="primary", use_container_width=True)
     if soumettre:
+        if code_entreprise not in {e.identifiant for e in entreprises}:
+            st.error("Identifiants invalides ou compte désactivé.")
+            return
         with creer_session_entreprise(code_entreprise) as session:
             utilisateur = authentifier(session, identifiant, mot_de_passe)
         if utilisateur is None:
@@ -104,8 +108,9 @@ def _afficher_accueil_public(entreprises: tuple[EntrepriseRegistre, ...]) -> Non
         unsafe_allow_html=True,
     )
     st.markdown("### Tout ce dont votre entreprise a besoin")
-    if entreprises:
-        st.caption("Espaces disponibles : " + " · ".join(e.nom for e in entreprises))
+    demo = [e for e in entreprises if e.identifiant == "techdistrib"]
+    if demo:
+        st.caption("Espace de démonstration : " + demo[0].nom)
     modules = tuple(charger_registre().values())
     colonnes = st.columns(4)
     for index, module in enumerate(modules):
