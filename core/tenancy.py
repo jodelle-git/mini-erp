@@ -43,8 +43,14 @@ def moteur_registre() -> Engine:
     return moteur
 
 
+_REGISTRE_PRET = False
+
+
 def creer_tables_registre() -> None:
-    """Crée les tables globales et migre l'entreprise mono-espace existante."""
+    """Crée les tables globales une seule fois par processus."""
+    global _REGISTRE_PRET
+    if _REGISTRE_PRET:
+        return
     moteur = moteur_registre()
     BaseRegistre.metadata.create_all(moteur)
     fabrique = sessionmaker(bind=moteur, expire_on_commit=False, class_=Session)
@@ -52,6 +58,7 @@ def creer_tables_registre() -> None:
         if session.scalar(select(EntrepriseRegistre.identifiant).limit(1)) is None:
             _migrer_entreprise_existante(session)
         session.commit()
+    _REGISTRE_PRET = True
 
 
 def obtenir_identifiant_entreprise() -> str:
@@ -149,14 +156,31 @@ def _identifiant_court(nom: str) -> str:
     return identifiant or "entreprise"
 
 
+_CACHE_ENTREPRISES: tuple[float, tuple[EntrepriseRegistre, ...]] | None = None
+_DUREE_CACHE_ENTREPRISES = 30.0
+
+
+def vider_cache_entreprises() -> None:
+    """Force la prochaine lecture de la liste depuis la base."""
+    global _CACHE_ENTREPRISES
+    _CACHE_ENTREPRISES = None
+
+
 def lister_entreprises() -> tuple[EntrepriseRegistre, ...]:
-    """Retourne les entreprises enregistrées, triées par nom."""
+    """Retourne les entreprises enregistrées, triées par nom (gardées 30 s en mémoire)."""
+    global _CACHE_ENTREPRISES
+    from time import monotonic
+
+    maintenant = monotonic()
+    if _CACHE_ENTREPRISES is not None and maintenant - _CACHE_ENTREPRISES[0] < _DUREE_CACHE_ENTREPRISES:
+        return _CACHE_ENTREPRISES[1]
     creer_tables_registre()
     moteur = moteur_registre()
     fabrique = sessionmaker(bind=moteur, expire_on_commit=False, class_=Session)
     with fabrique() as session:
-        return tuple(session.scalars(select(EntrepriseRegistre).order_by(EntrepriseRegistre.nom)).all())
-
+        resultat = tuple(session.scalars(select(EntrepriseRegistre).order_by(EntrepriseRegistre.nom)).all())
+    _CACHE_ENTREPRISES = (maintenant, resultat)
+    return resultat
 
 def obtenir_entreprise_registre(identifiant: str) -> EntrepriseRegistre | None:
     """Recherche une entreprise par son identifiant court."""
@@ -174,6 +198,7 @@ def enregistrer_entreprise(
     entreprise = EntrepriseRegistre(identifiant=identifiant, nom=nom, emplacement=emplacement)
     session.add(entreprise)
     session.flush()
+    vider_cache_entreprises()
     return entreprise
 
 
