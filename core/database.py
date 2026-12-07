@@ -57,7 +57,7 @@ def creer_moteur(
         url_effective = "postgresql+psycopg://" + url_effective.removeprefix("postgres://")
     elif url_effective.startswith("postgresql://"):
         url_effective = "postgresql+psycopg://" + url_effective.removeprefix("postgresql://")
-    options: dict[str, object] = {"pool_pre_ping": True}
+    options: dict[str, object] = {"pool_pre_ping": False, "pool_recycle": 240}
     if poolclass is not None:
         options["poolclass"] = poolclass
     if url_effective.startswith("sqlite"):

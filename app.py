@@ -337,6 +337,46 @@ def _taches_a_faire(session: Any, utilisateur_id: UUID) -> list[dict[str, str]]:
     return taches
 
 
+@st.cache_data(ttl=300, show_spinner=False)
+def _indicateurs_accueil(
+    identifiant_entreprise: str, utilisateur_id: int, jour: date
+) -> dict[str, Any]:
+    """Calcule les indicateurs de l'accueil une fois toutes les 5 minutes."""
+    debut_mois = jour.replace(day=1)
+    resultat: dict[str, Any] = {
+        "ca": None, "commandes": None, "sous_seuil": None,
+        "tendances_ca": [], "tendances_commandes": [], "factures_retard": None,
+    }
+    with creer_session_entreprise(identifiant_entreprise) as session:
+        try:
+            from modules.analytics.services import construire_tableau
+
+            tableau = construire_tableau(session, utilisateur_id, debut_mois, jour)
+            resultat["ca"] = tableau.kpi["ca"]
+            resultat["commandes"] = tableau.kpi["commandes"]
+            resultat["sous_seuil"] = len(
+                {ligne["produit_id"] for ligne in tableau.stocks if ligne["sous_seuil"]}
+            )
+            mois_index = jour.year * 12 + jour.month - 1
+            for decalage in range(5, -1, -1):
+                index = mois_index - decalage
+                debut = date(index // 12, index % 12 + 1, 1)
+                prochain_index = index + 1
+                fin = date(prochain_index // 12, prochain_index % 12 + 1, 1) - timedelta(days=1)
+                stats_mois = construire_tableau(session, utilisateur_id, debut, min(fin, jour))
+                resultat["tendances_ca"].append(float(stats_mois.kpi["ca"]))
+                resultat["tendances_commandes"].append(float(stats_mois.kpi["commandes"]))
+        except (ValueError, PermissionError):
+            resultat["tendances_ca"], resultat["tendances_commandes"] = [], []
+            resultat["ca"] = resultat["commandes"] = resultat["sous_seuil"] = None
+        if a_permission(session, utilisateur_id, "facturation", "lire"):
+            from modules.facturation.services import lister_factures
+
+            resultat["factures_retard"] = sum(
+                etat.en_retard for etat in lister_factures(session, utilisateur_id)
+            )
+    return resultat
+
 def _afficher_accueil(
     session: Any, utilisateur: Any, modules: tuple[ManifesteModule, ...], nom_entreprise: str
 ) -> None:
@@ -362,35 +402,15 @@ def _afficher_accueil(
     st.caption(f"{nom_entreprise} · {roles}")
 
     aujourdhui = date.today()
-    debut_mois = aujourdhui.replace(day=1)
-    try:
-        from modules.analytics.services import construire_tableau
-
-        tableau = construire_tableau(session, utilisateur.id, debut_mois, aujourdhui)
-        ca = tableau.kpi["ca"]
-        commandes = tableau.kpi["commandes"]
-        sous_seuil = len({ligne["produit_id"] for ligne in tableau.stocks if ligne["sous_seuil"]})
-        tendances_ca: list[float] = []
-        tendances_commandes: list[float] = []
-        mois_index = aujourdhui.year * 12 + aujourdhui.month - 1
-        for decalage in range(5, -1, -1):
-            index = mois_index - decalage
-            debut = date(index // 12, index % 12 + 1, 1)
-            prochain_index = index + 1
-            fin = date(prochain_index // 12, prochain_index % 12 + 1, 1) - timedelta(days=1)
-            stats_mois = construire_tableau(session, utilisateur.id, debut, min(fin, aujourdhui))
-            tendances_ca.append(float(stats_mois.kpi["ca"]))
-            tendances_commandes.append(float(stats_mois.kpi["commandes"]))
-    except (ValueError, PermissionError):
-        ca, commandes, sous_seuil = None, None, None
-        tendances_ca, tendances_commandes = [], []
-
-    factures_retard: int | None = None
-    if a_permission(session, utilisateur.id, "facturation", "lire"):
-        from modules.facturation.services import lister_factures
-
-        factures_retard = sum(etat.en_retard for etat in lister_factures(session, utilisateur.id))
-
+    identifiant_entreprise = st.session_state.get("entreprise_id")
+    indicateurs = _indicateurs_accueil(str(identifiant_entreprise), utilisateur.id, aujourdhui)
+    ca = indicateurs["ca"]
+    commandes = indicateurs["commandes"]
+    sous_seuil = indicateurs["sous_seuil"]
+    tendances_ca = indicateurs["tendances_ca"]
+    tendances_commandes = indicateurs["tendances_commandes"]
+    factures_retard = indicateurs["factures_retard"]
+    
     st.markdown("#### Indicateurs du mois")
     cartes = st.columns(4)
     variation_ca = ((tendances_ca[-1] - tendances_ca[-2]) / abs(tendances_ca[-2]) * 100
